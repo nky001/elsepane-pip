@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check JavaScript syntax
+        run: |
+          for file in $(git ls-files 'src/**/*.js' 'test/**/*.mjs'); do
+            node --check "$file" || exit 1
+          done
+      - name: Check JSON
+        run: |
+          for file in $(git ls-files '*.json'); do
+            node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$file" || exit 1
+          done
+      - name: Build and audit the release archive
+        run: python scripts/package_extension.py
+      - name: Confirm the archive is reproducible
+        run: |
+          first=$(sha256sum dist/*.zip)
+          python scripts/package_extension.py > /dev/null
+          second=$(sha256sum dist/*.zip)
+          [ "$first" = "$second" ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: dist/*.zip
+
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    # Picture-in-picture and window management need a real display, which a
+    # virtual one only approximates. Treat a failure here as a prompt to run
+    # the suite locally rather than as a blocker.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install test dependencies
+        working-directory: test
+        run: npm ci
+      - name: Run tests
+        working-directory: test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome-stable
+        run: xvfb-run --auto-servernum npm test

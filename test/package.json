@@ -1,0 +1,12 @@
+{
+  "name": "elsepane-pip-tests",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests that load the unpacked extension in a real browser. The extension itself has no build step or dependencies.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=120000 e2e/*.test.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}
