@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>elsepane PiP settings</title>
+  <link rel="stylesheet" href="ui.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body class="options">
+  <header class="bar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong>elsepane</strong><span class="brand-product">PiP</span></div>
+    <span id="version" class="chip" data-tip="Installed version"></span>
+  </header>
+  <main class="settings-main">
+    <div class="page-title">
+      <h1>Settings</h1>
+      <p>Every behavior is yours to change. Changes save as you make them and sync with your browser account.</p>
+    </div>
+
+    <form id="preferences" class="settings-form" autocomplete="off">
+      <section class="group" aria-labelledby="h-float">
+        <h2 id="h-float">Floating and playback</h2>
+        <div class="panel">
+          <label class="setting"><span><strong>Site compatibility</strong><small>Try picture-in-picture even when a player turns its button off. Browser restrictions and protected media still apply.</small></span><input type="checkbox" class="switch" role="switch" name="compatibility"></label>
+          <label class="setting"><span><strong>GIFs, animated images, and canvases</strong><small>List animated GIF and APNG images and large canvases as sources. They float through a captured copy and show no controls.</small></span><input type="checkbox" class="switch" role="switch" name="animatedMedia"></label>
+          <label class="setting"><span><strong>Pause other videos when one floats</strong><small>Pauses every other playing video in every window as soon as you float, dock, or listen to one.</small></span><input type="checkbox" class="switch" role="switch" name="pauseOthers"></label>
+          <label class="setting"><span><strong>Ask for a key press when the browser needs one</strong><small>Chrome only floats a video after a key press or click on its own tab. Shortcuts for other tabs switch there and show an Enter prompt.</small></span><input type="checkbox" class="switch" role="switch" name="focusForGesture"></label>
+          <label class="setting"><span><strong>Hide picture as a listening fallback</strong><small>When a player has no audio-only path, hide the picture and keep the sound. The browser may still decode video.</small></span><input type="checkbox" class="switch" role="switch" name="listenFallback"></label>
+          <label class="setting"><span><strong>Skip length</strong><small>How far the back and forward buttons and shortcuts jump.</small></span>
+            <select name="seekStep" data-number><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option></select></label>
+          <label class="setting"><span><strong>Remember speed on each site</strong><small>When you change a video’s speed, the next video on that site starts at the same speed. Live streams are left alone.</small></span><input type="checkbox" class="switch" role="switch" name="rememberSpeed"></label>
+          <label class="setting"><span><strong>One video at a time</strong><small>Starting a video with sound pauses videos with sound in your other tabs. Tabs kept live for a stream are never paused.</small></span><input type="checkbox" class="switch" role="switch" name="oneAtATime"></label>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="h-auto">
+        <h2 id="h-auto">Float automatically</h2>
+        <p>When you switch away from a tab that is playing a video with sound, the video can float for you, and the floating window closes when you come back. The browser asks you once per site before it allows this.</p>
+        <div class="panel">
+          <label class="setting"><span><strong>When you leave a playing tab</strong><small>Float the main video picks the largest playing video with sound. Let the browser decide keeps each site’s own behavior. Never stops every site, and the browser itself, from floating on a tab switch.</small></span>
+            <select name="autoFloat"><option value="smart">Float the main video</option><option value="browser">Let the browser decide</option><option value="never">Never float automatically</option></select></label>
+          <div class="sites" id="auto-float-sites">
+            <label class="setting" style="padding-bottom:0"><span><strong>Never float automatically on these sites</strong><small>One site per line. Subdomains are included.</small></span></label>
+            <textarea name="autoFloatSkip" data-sites rows="3" spellcheck="false" aria-label="Sites that never float automatically" placeholder="example.com"></textarea>
+            <p class="hint" id="note-autoFloatSkip"></p>
+          </div>
+          <label class="setting"><span><strong>Skip buttons in the floating window</strong><small>Gives the floating video back and forward actions that jump by your skip length. The browser shows them in its media controls where it supports them.</small></span><input type="checkbox" class="switch" role="switch" name="pipSkipButtons"></label>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="h-live">
+        <h2 id="h-live">Keep streams live</h2>
+        <p>Players on some sites pause or go blank when their tab is hidden, which is what viewers of a shared tab see when you switch away. Stay live tells a page it is always visible and focused, holds the tab awake, and stops the browser from discarding it.</p>
+        <div class="panel">
+          <div class="sites">
+            <label class="setting" style="padding-bottom:0"><span><strong>Always stay live on these sites</strong><small>One site per line, such as example.com. Subdomains are included. You can also switch it on for a single tab from the panel.</small></span></label>
+            <textarea name="stayLiveSites" data-sites rows="3" spellcheck="false" aria-label="Sites that always stay live" placeholder="example.com"></textarea>
+            <p class="hint" id="note-stayLiveSites"></p>
+          </div>
+          <p class="setting" style="display:block"><small><strong>Sharing a tab versus a window.</strong> When you share a browser tab, the tab keeps rendering while you work elsewhere. When you share a window or the whole screen, viewers see whatever is on screen, so switching tabs changes their view. For that, float the video or pop it out and share the screen instead.</small></p>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="h-full">
+        <h2 id="h-full">Fullscreen without interruptions</h2>
+        <p>Browser fullscreen ends the moment you change tabs. Fill window and smooth fullscreen keep a video covering the window instead, so you can switch tabs without a flicker or a pause in what others see.</p>
+        <div class="panel">
+          <label class="setting"><span><strong>Make a site’s fullscreen button fill the window</strong><small>Replaces the page’s fullscreen request with a window fill. Turn it on for chosen sites, or for every site.</small></span>
+            <select name="fullscreenMode"><option value="off">Off</option><option value="sites">Only on listed sites</option><option value="all">On every site</option></select></label>
+          <div class="sites" id="fullscreen-sites">
+            <textarea name="fullscreenSites" data-sites rows="3" spellcheck="false" aria-label="Sites where fullscreen fills the window" placeholder="example.com"></textarea>
+            <p class="hint" id="note-fullscreenSites"></p>
+          </div>
+          <label class="setting"><span><strong>Fill window also hides browser controls</strong><small>When you use Fill, put the browser window in fullscreen too. It returns to its previous size afterward and survives tab switches.</small></span><input type="checkbox" class="switch" role="switch" name="fillBrowserFullscreen"></label>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="h-pop">
+        <h2 id="h-pop">Pop-out windows</h2>
+        <p>The browser allows one native floating window. Popping out moves a tab into its own small window with the video filling it, so you can keep as many videos on screen as you like.</p>
+        <div class="panel">
+          <div class="setting"><span><strong>Window size</strong><small>Width and height in pixels.</small></span>
+            <span class="control"><input type="number" name="popoutWidth" min="240" max="1280" step="10" aria-label="Width"><span>×</span><input type="number" name="popoutHeight" min="135" max="720" step="10" aria-label="Height"></span></div>
+          <label class="setting"><span><strong>Starting corner</strong><small>Where the first window appears. Later ones stack slightly offset.</small></span>
+            <select name="popoutCorner"><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-left">Top left</option></select></label>
+          <label class="setting"><span><strong>Focus the new window</strong><small>Off keeps you in the window you were working in.</small></span><input type="checkbox" class="switch" role="switch" name="popoutFocus"></label>
+          <label class="setting"><span><strong>Keep playing when covered</strong><small>Some players pause when other windows cover theirs. This keeps a popped-out tab live until you return it.</small></span><input type="checkbox" class="switch" role="switch" name="popoutStayLive"></label>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="h-boost">
+        <h2 id="h-boost">Volume boost</h2>
+        <p>Raises a video’s sound past the player’s limit. A limiter holds peaks below distortion, and voice clarity trims rumble and lifts speech. Boosting works on videos from the same site or sites that permit audio processing. Protected and live-stream players are skipped.</p>
+        <div class="panel">
+          <label class="setting"><span><strong>Highest boost</strong><small>The top of the boost slider.</small></span>
+            <select name="boostMax" data-number><option value="2">2×</option><option value="4">4×</option><option value="6">6×</option><option value="8">8×</option><option value="10">10×</option></select></label>
+          <label class="setting"><span><strong>Limiter on by default</strong><small>Strongly recommended above 2×. Turning it off can distort loud sounds.</small></span><input type="checkbox" class="switch" role="switch" name="boostLimiter"></label>
+          <label class="setting"><span><strong>Voice clarity on by default</strong><small>A gentle filter for dialogue and calls. Leave it off for music.</small></span><input type="checkbox" class="switch" role="switch" name="boostClarity"></label>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="h-panel">
+        <h2 id="h-panel">Panel and notices</h2>
+        <div class="panel">
+          <label class="setting"><span><strong>Search every window by default</strong><small>Include videos from all browser windows when the panel opens.</small></span><input type="checkbox" class="switch" role="switch" name="allWindows"></label>
+          <label class="setting"><span><strong>Show a notice on the page</strong><small>A brief message when a shortcut changes what is floating, or when something needs attention.</small></span><input type="checkbox" class="switch" role="switch" name="showFeedback"></label>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="h-keys">
+        <h2 id="h-keys">Keyboard shortcuts</h2>
+        <div class="panel">
+          <div class="setting"><span><strong>Browser shortcuts</strong><small>Assign, change, or clear any of these in the browser’s shortcut editor.</small></span><button id="open-shortcuts" class="button" type="button" data-tip="Opens the browser’s own shortcut page">Edit shortcuts</button></div>
+          <div class="shortcut-list" id="commands"></div>
+          <details><summary>Shortcuts for individual tabs</summary><div class="shortcut-list" id="number-commands"></div></details>
+          <label class="setting"><span><strong>Number shortcuts on webpages</strong><small>Float the video in browser tab 1 to 9 of the current window. Tabs without video still count.</small></span><input type="checkbox" class="switch" role="switch" name="enableTabShortcuts"></label>
+          <label class="setting"><span><strong>Number shortcut keys</strong><small>You can also open the panel and press 1 to 9.</small></span>
+            <select name="numberModifier"><option value="primary-shift" id="primary-option">Ctrl + Shift</option><option value="alt-shift">Alt + Shift</option></select></label>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="h-data">
+        <h2 id="h-data">Your data and support</h2>
+        <p>Nothing leaves your browser. Settings live in your browser’s extension storage. The support report lists action names and result codes only, never addresses, titles, or page content.</p>
+        <div class="panel">
+          <div class="setting"><span><strong>Support report</strong><small>Copy version, settings, and recent results to attach to an issue.</small></span><button id="copy-report" class="button" type="button" data-tip="Copies a report with no addresses or page content">Copy report</button></div>
+          <div class="setting"><span><strong>Back up settings</strong><small>Save your settings to a file, or load them on another browser.</small></span>
+            <span class="control"><button id="export" class="button" type="button" data-tip="Download your settings as a file">Export</button><button id="import" class="button" type="button" data-tip="Load settings from a backup file">Import</button><input id="import-file" type="file" accept="application/json,.json" hidden></span></div>
+          <div class="setting"><span><strong>Remembered speeds</strong><small id="speed-count">Speeds you chose, by site. Kept on this device only.</small></span><button id="forget-speeds" class="button" type="button" data-tip="Clears every remembered site speed">Forget speeds</button></div>
+          <div class="setting"><span><strong>Reset everything</strong><small>Restore every setting on this page to its default.</small></span><button id="reset" class="button" type="button" data-tip="Asks you to confirm before changing anything">Reset settings</button></div>
+        </div>
+        <p id="save-status" class="toast" role="status" aria-live="polite"></p>
+      </section>
+    </form>
+
+    <footer class="project-links">
+      <a href="https://niti.life/" target="_blank" rel="noopener noreferrer">niti.life</a>
+      <a href="mailto:hello@niti.life">Contact support</a>
+    </footer>
+  </main>
+</body>
+</html>

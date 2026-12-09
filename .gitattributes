@@ -1,0 +1,6 @@
+# Normalize text to LF so release archives are byte-identical on every platform.
+* text=auto eol=lf
+
+*.png binary
+*.gif binary
+*.webm binary

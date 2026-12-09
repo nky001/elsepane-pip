@@ -1,0 +1,156 @@
+{
+  "manifest_version": 3,
+  "name": "elsepane PiP",
+  "short_name": "elsepane PiP",
+  "version": "3.2.0",
+  "minimum_chrome_version": "119",
+  "description": "Float, pop out, and control any video across tabs. Floats on its own when you switch tabs, keeps streams live, and fills the window without fullscreen.",
+  "author": "elsepane",
+  "icons": {
+    "16": "assets/icons/icon-16.png",
+    "32": "assets/icons/icon-32.png",
+    "48": "assets/icons/icon-48.png",
+    "128": "assets/icons/icon-128.png"
+  },
+  "permissions": [
+    "scripting",
+    "storage",
+    "contextMenus",
+    "favicon"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "background": {
+    "service_worker": "src/background/index.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "elsepane PiP",
+    "default_popup": "src/ui/popup.html",
+    "default_icon": {
+      "16": "assets/icons/icon-16.png",
+      "32": "assets/icons/icon-32.png"
+    }
+  },
+  "options_ui": {
+    "page": "src/ui/options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "src/core/settings.js",
+        "src/content/shortcuts.js",
+        "src/content/media.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    }
+  ],
+  "commands": {
+    "toggle-pip": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+E"
+      },
+      "description": "Toggle picture-in-picture"
+    },
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y"
+      }
+    },
+    "listen": {
+      "suggested_key": {
+        "default": "Alt+A"
+      },
+      "description": "Toggle listening mode on the current tab"
+    },
+    "return-to-player": {
+      "description": "Return to the floating video's source tab"
+    },
+    "next-video": {
+      "description": "Float the next video across your tabs"
+    },
+    "pop-out": {
+      "description": "Pop the current video out into its own window, or return it"
+    },
+    "fill-window": {
+      "description": "Fill the window with the current video"
+    },
+    "stay-live": {
+      "description": "Keep this tab live while you switch away (toggle)"
+    },
+    "smooth-fullscreen": {
+      "description": "Make fullscreen survive tab switches on this tab (toggle)"
+    },
+    "pin-video": {
+      "description": "Pin or unpin the current video"
+    },
+    "play-pause": {
+      "description": "Play or pause the floating or pinned video"
+    },
+    "mute": {
+      "description": "Mute or unmute the floating or pinned video"
+    },
+    "seek-back": {
+      "description": "Seek the floating or pinned video backward"
+    },
+    "seek-forward": {
+      "description": "Seek the floating or pinned video forward"
+    },
+    "boost-up": {
+      "description": "Raise the volume boost on the floating or pinned video"
+    },
+    "boost-down": {
+      "description": "Lower the volume boost on the floating or pinned video"
+    },
+    "pause-all": {
+      "description": "Pause every playing video in every window"
+    },
+    "speed-up": {
+      "description": "Speed up the floating or pinned video"
+    },
+    "speed-down": {
+      "description": "Slow down the floating or pinned video"
+    },
+    "speed-reset": {
+      "description": "Return the floating or pinned video to normal speed"
+    },
+    "pip-tab-1": {
+      "description": "Toggle picture-in-picture on browser tab 1"
+    },
+    "pip-tab-2": {
+      "description": "Toggle picture-in-picture on browser tab 2"
+    },
+    "pip-tab-3": {
+      "description": "Toggle picture-in-picture on browser tab 3"
+    },
+    "pip-tab-4": {
+      "description": "Toggle picture-in-picture on browser tab 4"
+    },
+    "pip-tab-5": {
+      "description": "Toggle picture-in-picture on browser tab 5"
+    },
+    "pip-tab-6": {
+      "description": "Toggle picture-in-picture on browser tab 6"
+    },
+    "pip-tab-7": {
+      "description": "Toggle picture-in-picture on browser tab 7"
+    },
+    "pip-tab-8": {
+      "description": "Toggle picture-in-picture on browser tab 8"
+    },
+    "pip-tab-9": {
+      "description": "Toggle picture-in-picture on browser tab 9"
+    }
+  },
+  "homepage_url": "https://niti.life/"
+}

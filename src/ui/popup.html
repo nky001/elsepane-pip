@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>elsepane PiP</title>
+  <link rel="stylesheet" href="ui.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body class="popup">
+  <header class="bar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong>elsepane</strong><span class="brand-product">PiP</span></div>
+    <div class="bar-actions">
+      <button id="refresh" class="icon-button" type="button" aria-label="Refresh videos" data-tip="Refresh videos"></button>
+      <button id="settings" class="icon-button" type="button" aria-label="Settings" data-tip="Settings and shortcuts"></button>
+    </div>
+  </header>
+
+  <section id="live" class="live" aria-label="Now floating" hidden></section>
+
+  <div class="tools">
+    <div class="search">
+      <span id="search-icon" aria-hidden="true"></span>
+      <label class="visually-hidden" for="search">Filter videos</label>
+      <input id="search" type="search" placeholder="Filter by title or site" autocomplete="off" spellcheck="false">
+      <kbd class="search-key" aria-hidden="true">/</kbd>
+    </div>
+    <div class="segmented" role="group" aria-label="Tabs to search">
+      <button id="scope-window" type="button" aria-pressed="true" data-tip="Only tabs in this browser window">This window</button>
+      <button id="scope-all" type="button" aria-pressed="false" data-tip="Tabs in every open window">All windows</button>
+    </div>
+  </div>
+
+  <main>
+    <ul id="list" class="list"></ul>
+    <div id="empty" class="empty" hidden></div>
+  </main>
+
+  <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
+
+  <footer class="popup-footer">
+    <span class="hints" data-tip="Press a tab number to float that tab’s video. Select a row, then press the key"><kbd>1</kbd><kbd>9</kbd> float by tab <kbd>P</kbd> play <kbd>M</kbd> mute</span>
+    <button id="shortcuts" type="button" class="text-button" data-tip="Open the browser page where shortcuts are set">Shortcuts</button>
+  </footer>
+</body>
+</html>

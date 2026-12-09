@@ -1,0 +1,23 @@
+# Local notes and scratch space
+/.local/
+
+# Release output
+/dist/
+*.zip
+*.crx
+*.pem
+
+# Tests: dependencies and scratch files
+node_modules/
+/test/e2e/_*.mjs
+/test/.tmp/
+
+# Editors, environments, and system files
+/.vscode/
+/.idea/
+.env
+.env.*
+__pycache__/
+*.log
+.DS_Store
+Thumbs.db
