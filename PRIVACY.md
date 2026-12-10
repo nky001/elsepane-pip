@@ -13,6 +13,7 @@ When you use Volume boost, the video's audio is processed locally with the brows
 ## What it stores
 
 - **Settings** are saved in the browser's extension storage. If browser sync is on, your browser may sync them through your browser account.
+- **Player window size and caption preferences** are the size you last gave the floating player on each site, stored by site name, and whether captions are on and how large. They stay on this device only and are never sent anywhere.
 - **Remembered speeds** are the playback speed you chose on each site, stored by site name (for example `example.com 1.5×`) on this device only. They are never synced and never sent anywhere. Turn the feature off, or clear the list, in Settings.
 - **Session state** (pinned videos, per-tab choices, popped-out windows, and a short list of recent action results) is kept in memory for the current browser session and is cleared when the browser closes.
 - The **support report** you can copy from Settings contains the extension version, your settings, shortcut assignments, and action names with result codes. It never contains addresses, titles, or page content, and it leaves your browser only if you paste it somewhere.

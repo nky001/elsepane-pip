@@ -26,12 +26,19 @@ const pages = {
   "/nested.html": '<title>Nested page</title><h1>Embed</h1><iframe id=f src="http://127.0.0.1:PORT/embed.html" width=520 height=300></iframe>',
   "/embed.html": `<title>Embedded player</title><body style="margin:0"><div id=box><video id=v src="/clip.webm" muted loop autoplay width=500></video></div><button id=b onclick="document.getElementById('box').requestFullscreen()">Fullscreen</button>`,
   "/cross-origin.html": '<title>Cross origin media</title><video id=v src="http://127.0.0.1:PORT/clip.webm" controls loop width=320></video>',
+  "/captions.html": '<title>Captions page</title><video id=v src="/clip.webm" muted loop autoplay playsinline width=480><track kind=subtitles srclang=en label=English src="/subs.vtt" default></video>',
+  "/site-captions.html": `<title>Site captions</title><div id=player style="position:relative;width:480px"><video id=v src="/clip.webm" muted loop autoplay playsinline width=480></video>
+    <div class="caption-window" style="position:absolute;bottom:8px;left:0;right:0;text-align:center"><span class="ytp-caption-segment">Drawn by the site</span></div></div>`,
   "/cross-origin-cors.html": '<title>CORS media</title><video id=v crossorigin=anonymous src="http://127.0.0.1:PORT/clip.webm" controls loop width=320></video>'
 };
 
 function serve() {
   return http.createServer((request, response) => {
     const url = new URL(request.url, "http://x");
+    if (url.pathname === "/subs.vtt") {
+      response.writeHead(200, { "content-type": "text/vtt" });
+      return response.end("WEBVTT\n\n00:00:00.000 --> 01:00:00.000\nHello from the track\n");
+    }
     if (pages[url.pathname]) {
       response.writeHead(200, { "content-type": "text/html" });
       return response.end(pages[url.pathname].replaceAll("PORT", String(PORT)));
@@ -123,8 +130,13 @@ export async function start() {
 
   return {
     browser, worker, id, ext, api, open, workerLog,
-    pip: page => ev(page, "!!document.pictureInPictureElement").catch(error => "error: " + error.message),
-    exitPip: page => ev(page, "document.pictureInPictureElement ? document.exitPictureInPicture().then(() => true) : false").catch(() => false),
+    pip: page => ev(page, "!!document.pictureInPictureElement || !!window.documentPictureInPicture?.window").catch(error => "error: " + error.message),
+    exitPip: page => ev(page, `(async () => {
+      if (window.documentPictureInPicture?.window) { documentPictureInPicture.window.close(); return true; }
+      return document.pictureInPictureElement ? document.exitPictureInPicture().then(() => true) : false;
+    })()`).catch(() => false),
+    // Reads from the player window, which belongs to the page.
+    player: (page, expression) => ev(page, `(() => { const d = window.documentPictureInPicture?.window?.document; return d ? (${expression}) : null; })()`),
     // A trusted click gives the page transient user activation, as a person would.
     gesture: async page => {
       await page.bringToFront();

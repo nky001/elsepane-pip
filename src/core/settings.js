@@ -28,7 +28,8 @@
     pipSkipButtons: true,
     rememberSpeed: true,
     oneAtATime: false,
-    popoutStayLive: true
+    popoutStayLive: true,
+    floatStyle: "player"
   });
 
   const HOST = /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$|^localhost$/;
@@ -51,7 +52,8 @@
     popoutCorner: value => ["bottom-right", "bottom-left", "top-right", "top-left"].includes(value),
     fullscreenMode: value => ["off", "sites", "all"].includes(value),
     boostMax: range(2, 10),
-    autoFloat: value => ["smart", "browser", "never"].includes(value)
+    autoFloat: value => ["smart", "browser", "never"].includes(value),
+    floatStyle: value => ["player", "basic"].includes(value)
   };
 
   const lists = new Set(["fullscreenSites", "stayLiveSites", "autoFloatSkip"]);

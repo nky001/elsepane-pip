@@ -2,6 +2,19 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 3.3.0
+
+### Added
+- Stream mode, for sharing a tab in a call. The video fills the shared tab, so viewers see it full size and unchanged while you switch tabs or apps. You watch a muted mirror of the same frames in the floating window, which reopens on its own when you leave the tab. Stay live is turned on for the tab and switched off again when stream mode ends. Closing the preview never pauses what viewers see. Available from the panel, the `S` panel key, and a new `stream-mode` command.
+- While a tab is in stream mode, no in-page notice is ever shown on it. The preview follows the player to its next video, and Dock or Audio only end stream mode first. Reloading the page clears stream mode and its Stay live.
+- A floating player window with a seek bar, skip buttons, speed, volume, and volume boost, plus the video's captions: from caption tracks, or read from the captions the site draws itself, such as on YouTube. Captions can be turned off and resized, and the window remembers its size for each site. Space, arrow keys, `M`, `C`, `[`, and `]` work inside it. The browser's basic window remains available in Settings, and is used automatically for protected media and embedded players.
+- In stream mode, the preview is the player window. It marks that viewers see the full video, and its play button pauses or resumes for everyone.
+- Site icons in the "now floating" strip.
+
+### Changed
+- Long status lines in the video list wrap instead of clipping their labels.
+- The video panel shows the four ways to watch (Float, Stream, Pop out, Fill) in one row, with the remaining controls grouped under Playback, Sound, and More. The last tab used is remembered.
+
 ## 3.2.0
 
 ### Added

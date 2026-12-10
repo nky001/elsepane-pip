@@ -195,6 +195,8 @@
     mainVideo,
     autoMode,
     armed: () => armed,
+    // Stream mode borrows the automatic picture-in-picture handler and hands it back.
+    rearm: () => { armed = undefined; arm(); },
     floatOnLeave
   };
 })();

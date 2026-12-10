@@ -41,6 +41,10 @@ const messages = {
   "tainted": "This source’s host blocks reading its pixels, so it can’t be floated.",
   "kind-unsupported": "That action works on videos only. GIFs and canvases can be floated or popped out.",
   "fill-open": "Video fills the window. Press Esc to exit.",
+  "stream-open": "Stream mode on. Viewers see the full video, and your preview floats.",
+  "stream-ready": "Stream mode on. Your preview opens when you switch tabs.",
+  "stream-no-preview": "Stream mode on. This video can’t be mirrored, so there’s no preview. Viewers are unaffected.",
+  "stream-closed": "Stream mode off.",
   "fill-closed": "Video returned to the page.",
   "fill-unavailable": "This player can’t fill the window. Try Pop out or Float instead.",
   "popout-open": "Popped out into its own window.",
@@ -77,7 +81,7 @@ export function nextSpeed(current, direction) {
 }
 
 const OPENED = new Set(["pip-open", "mini-open", "audio-track", "audio-stream", "video-hidden"]);
-export const isLive = source => Boolean(source?.native || source?.mini || source?.listen);
+export const isLive = source => Boolean(source?.native || source?.mini || source?.listen || source?.stream);
 
 // Diagnostics hold action names and result codes only. No URLs, titles, or page
 // content are recorded, so a copied report is safe to attach to a public issue.
@@ -221,11 +225,13 @@ export function togglePin(source) {
 
 export function dropTab(tabId) {
   return withState(async () => {
-    const stored = await chrome.storage.session.get([PIN_KEY, FEATURE_KEY]);
+    const stored = await chrome.storage.session.get([PIN_KEY, FEATURE_KEY, STREAM_KEY]);
     const pins = (stored[PIN_KEY] ?? []).filter(pin => pin.tabId !== tabId);
     const features = { ...(stored[FEATURE_KEY] ?? {}) };
+    const streams = { ...(stored[STREAM_KEY] ?? {}) };
     delete features[tabId];
-    await chrome.storage.session.set({ [PIN_KEY]: pins, [FEATURE_KEY]: features });
+    delete streams[tabId];
+    await chrome.storage.session.set({ [PIN_KEY]: pins, [FEATURE_KEY]: features, [STREAM_KEY]: streams });
     await markFeatureFrames(features);
   });
 }
@@ -357,7 +363,9 @@ export async function pauseOthers(keep) {
 
 export async function act(source, action, settings, extra = {}) {
   const request = {
-    action, compatibility: settings.compatibility, listenFallback: settings.listenFallback, skipButtons: settings.pipSkipButtons, ...extra
+    action, compatibility: settings.compatibility, listenFallback: settings.listenFallback, skipButtons: settings.pipSkipButtons,
+    player: settings.floatStyle !== "basic", seekStep: settings.seekStep, boostMax: settings.boostMax,
+    boostLimiter: settings.boostLimiter, boostClarity: settings.boostClarity, ...extra
   };
   let result = await inSource(source, request);
   if (result.code === "activation" && settings.focusForGesture && ["native", "listen"].includes(action)) {
@@ -369,18 +377,63 @@ export async function act(source, action, settings, extra = {}) {
       if (focused.ok) result = prompt;
     }
   }
-  if (["fill", "close"].includes(action) && source.frameId > 0 && source.frameUrl && result.ok &&
-      ["fill-open", "fill-closed"].includes(result.code)) {
+  const stretch = { "fill-open": true, "stream-open": true, "stream-ready": true, "stream-no-preview": true,
+    "fill-closed": false, "stream-closed": false }[result.code];
+  if (["fill", "stream", "close"].includes(action) && source.frameId > 0 && source.frameUrl && result.ok && stretch !== undefined) {
     // An embedded player fills its frame, so the frame itself is stretched in the parent page.
     try {
       await execute(source.tabId, { frameIds: [0] }, {
-        action: "frame-fill", src: source.frameUrl, on: result.code === "fill-open"
+        action: "frame-fill", src: source.frameUrl, on: stretch
       });
     } catch { /* The parent page is unreachable, so the player fills its own frame only. */ }
   }
   void record(action, result);
   if (result.ok && settings.pauseOthers && OPENED.has(result.code)) void pauseOthers(source).catch(() => {});
   return result;
+}
+
+// Stream mode keeps the shared tab rendering with Stay live. When stream mode
+// switched Stay live on, ending stream mode switches it off again.
+const STREAM_KEY = "streamLive";
+
+// Stay live is switched on before the preview opens: the floating window takes
+// focus, and the toolbar panel that started this may close at that moment.
+export async function toggleStream(source, settings) {
+  if (source.stream) {
+    const result = await act(source, "stream", settings);
+    if (result.ok) await endStream(source.tabId);
+    return result;
+  }
+  const hadLive = Boolean((await readFeatures())[source.tabId]?.includes("stayLive"));
+  const live = hadLive ? { ok: true } : await setFeature(source.tabId, "stayLive", true);
+  await setStreaming(source.tabId, { ownsLive: !hadLive && live.ok });
+  const result = await act(source, "stream", settings);
+  if (!result.ok) await endStream(source.tabId);
+  return result;
+}
+
+function setStreaming(tabId, value) {
+  return withState(async () => {
+    const all = (await chrome.storage.session.get(STREAM_KEY))[STREAM_KEY] ?? {};
+    const before = all[tabId];
+    if (value) all[tabId] = value;
+    else delete all[tabId];
+    await chrome.storage.session.set({ [STREAM_KEY]: all });
+    return before;
+  });
+}
+
+export async function isStreaming(tabId) {
+  try {
+    return Boolean(((await chrome.storage.session.get(STREAM_KEY))[STREAM_KEY] ?? {})[tabId]);
+  } catch {
+    return false;
+  }
+}
+
+export async function endStream(tabId) {
+  const before = await setStreaming(tabId, null);
+  if (before?.ownsLive) await setFeature(tabId, "stayLive", false);
 }
 
 // An embedded player that closes its own fill mode (Esc, removal) must release the parent frame too.
@@ -396,6 +449,8 @@ export function noSource(entry) {
 
 export async function feedback(tabId, result, settings) {
   if (!settings.showFeedback || !tabId || result.code === "gesture-prompt") return;
+  // A tab in stream mode is what viewers see, so notices never appear on it.
+  if (await isStreaming(tabId)) return;
   try {
     await execute(tabId, { frameIds: [0] }, { action: "notice", message: messageFor(result) });
   } catch {

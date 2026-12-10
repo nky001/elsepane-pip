@@ -1,6 +1,7 @@
 import {
   act, activeSource, applyFeaturesToFrame, control, dropTab, feedback, focusTab, getSettings, inventory, markFeatureFrames,
-  nextSpeed, noSource, pauseOtherTabs, readFeatures, readPins, reapplyFeatures, releaseFrame, scanTab, setFeature, smartVideo, togglePin
+  nextSpeed, noSource, pauseOtherTabs, readFeatures, readPins, reapplyFeatures, releaseFrame, scanTab, setFeature, smartVideo, togglePin,
+  endStream, isStreaming, toggleStream
 } from "../core/browser.js";
 import { syncSiteScripts } from "../core/sites.js";
 import {
@@ -42,9 +43,17 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync" && SITE_KEYS.some(key => changes[key])) void applySiteRules();
 });
 
-chrome.tabs.onUpdated.addListener((tabId, change) => {
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (change.status === "loading" || change.status === "complete") void reapplyFeatures(tabId);
+  if (change.status === "complete") void settleStream(tab);
 });
+
+// A reload or a new page ends stream mode inside the page. Its tab state goes with it.
+async function settleStream(tab) {
+  if (!(await isStreaming(tab.id))) return;
+  const entry = await scanTab(tab).catch(() => null);
+  if (entry && !entry.sources.some(source => source.stream)) await endStream(tab.id);
+}
 chrome.tabs.onRemoved.addListener(tabId => {
   void dropTab(tabId);
   void forgetTab(tabId);
@@ -171,9 +180,11 @@ async function onWindowing(origin, settingsPromise, command) {
   }
   const [entry, settings] = await Promise.all([scanTab(origin), settingsPromise]);
   const videos = entry.sources.filter(source => source.kind === "video");
-  const source = videos.find(item => item.fill || item.native) ?? smartVideo(command === "pop-out" ? entry.sources : videos, settings);
+  const source = videos.find(item => item.stream || item.fill || item.native) ??
+    smartVideo(command === "pop-out" ? entry.sources : videos, settings);
   if (!source) return noSource(entry);
   if (command === "pin-video") return togglePin(source);
+  if (command === "stream-mode") return toggleStream(source, settings);
   if (command === "pop-out") return popOut(source, settings);
   return fillWindow(source, settings);
 }
@@ -181,7 +192,7 @@ async function onWindowing(origin, settingsPromise, command) {
 const playbackCommands = new Set([
   "play-pause", "mute", "seek-back", "seek-forward", "pause-all", "boost-up", "boost-down", "speed-up", "speed-down", "speed-reset"
 ]);
-const windowingCommands = new Set(["pop-out", "fill-window", "stay-live", "smooth-fullscreen", "pin-video"]);
+const windowingCommands = new Set(["pop-out", "fill-window", "stream-mode", "stay-live", "smooth-fullscreen", "pin-video"]);
 
 chrome.commands.onCommand.addListener((command, tab) => {
   const number = Number(/^pip-tab-([1-9])$/.exec(command)?.[1] || 0);
@@ -204,6 +215,7 @@ async function onOperation(message) {
   switch (message.op) {
     case "popout": return validSource(message.source) ? popOut(message.source, settings) : { ok: false, code: "stale" };
     case "fill": return validSource(message.source) ? fillWindow(message.source, settings) : { ok: false, code: "stale" };
+    case "stream": return validSource(message.source) ? toggleStream(message.source, settings) : { ok: false, code: "stale" };
     case "return": return Number.isInteger(message.tabId) ? returnTab(message.tabId) : { ok: false, code: "stale" };
     default: return { ok: false, code: "unknown" };
   }
@@ -225,6 +237,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.frameId > 0 && typeof sender.documentId === "string") void applyFeaturesToFrame(sender.tab.id, sender.documentId);
   } else if (message?.action === "popout-return") {
     void returnTab(sender.tab.id);
+  } else if (message?.action === "stream-closed") {
+    void endStream(sender.tab.id);
+    if (sender.frameId > 0 && sender.url) void releaseFrame(sender.tab.id, sender.url);
   } else if (message?.action === "fill-closed") {
     if (!message.popout) void leaveWindowFullscreen(sender.tab.windowId);
     if (sender.frameId > 0 && sender.url) void releaseFrame(sender.tab.id, sender.url);

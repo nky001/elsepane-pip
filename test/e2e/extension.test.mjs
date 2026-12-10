@@ -192,6 +192,131 @@ describe("fill window", () => {
   });
 });
 
+describe("player window", () => {
+  it("floats a mirror with controls while sound and playback stay in the page", async () => {
+    const page = await t.open("video");
+    await t.gesture(page);
+    const opened = await t.api(`const [s] = await scan("video.html"); return b.act(s, "native", settings);`);
+    assert.equal(opened.code, "pip-open");
+    assert.equal(await ev(page, "document.querySelectorAll('video').length"), 1);
+    const labels = await t.player(page, `[...d.querySelectorAll("button")].map(b => b.getAttribute("aria-label"))`);
+    for (const label of ["Pause", "Captions", "Speed", "Volume boost"]) assert.ok(labels.includes(label), label);
+    // A click in the player window drives the original.
+    await t.player(page, `d.querySelector("button[aria-label=Pause]").click()`);
+    await sleep(500);
+    assert.equal(await ev(page, "document.querySelector('#v').paused"), true);
+    const [listed] = await t.api(`return scan("video.html");`);
+    assert.equal(listed.native, true);
+    const closed = await t.api(`const [s] = await scan("video.html"); return b.act(s, "native", settings);`);
+    assert.equal(closed.code, "pip-closed");
+    await sleep(300);
+    assert.equal(await t.pip(page), false);
+    await page.close();
+  });
+
+  it("shows captions from a text track and from captions the site draws itself", async () => {
+    for (const [name, text] of [["captions", "Hello from the track"], ["site-captions", "Drawn by the site"]]) {
+      const page = await t.open(name);
+      await t.gesture(page);
+      const opened = await t.api(`const [s] = await scan("${name}.html"); return b.act(s, "native", settings);`);
+      assert.equal(opened.code, "pip-open");
+      await sleep(700);
+      assert.equal(await t.player(page, `d.querySelector(".captions").textContent`), text);
+      await t.exitPip(page);
+      await page.close();
+    }
+  });
+
+  it("uses the basic browser window when chosen", async () => {
+    const page = await t.open("video");
+    await t.gesture(page);
+    const opened = await t.api(`const [s] = await scan("video.html"); return b.act(s, "native", { ...settings, floatStyle: "basic" });`);
+    assert.equal(opened.code, "pip-open");
+    assert.equal(await ev(page, "document.pictureInPictureElement?.id"), "v");
+    await t.exitPip(page);
+    await page.close();
+  });
+});
+
+describe("stream mode", () => {
+  it("keeps the shared tab filled, floats a mirror, and undoes everything", async () => {
+    const page = await t.open("video");
+    await t.gesture(page);
+    const opened = await t.api(`const [s] = await scan("video.html"); return b.toggleStream(s, settings);`);
+    assert.equal(opened.code, "stream-open");
+    await sleep(300);
+    // Viewers of the tab see the original filling it. Only the muted mirror floats.
+    const filled = await rect(page, "video");
+    assert.equal(filled.w, filled.vw);
+    assert.equal(filled.h, filled.vh);
+    // The preview is the player window, showing captured frames, with the viewers badge.
+    assert.equal(await t.player(page, `d.querySelector("video").srcObject?.constructor.name`), "MediaStream");
+    assert.equal(await t.player(page, `Boolean(d.querySelector(".badge"))`), true);
+    assert.equal(await ev(page, "document.querySelector('video').paused"), false);
+    const listed = await t.api(`return scan("video.html");`);
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].stream, true);
+    assert.equal(listed[0].native, true);
+    const live = await t.api(`return (await b.readFeatures())[tabBy("video.html").id] ?? [];`);
+    assert.ok(live.includes("stayLive"));
+    // Closing the preview never pauses what viewers see.
+    await t.exitPip(page);
+    await sleep(600);
+    assert.equal(await ev(page, "document.querySelector('video').paused"), false);
+    const closed = await t.api(`const [s] = await scan("video.html"); return b.toggleStream(s, settings);`);
+    assert.equal(closed.code, "stream-closed");
+    await sleep(300);
+    assert.notEqual((await rect(page, "video")).w, filled.vw);
+    assert.equal(await ev(page, "document.querySelectorAll('video').length"), 1);
+    const after = await t.api(`return (await b.readFeatures())[tabBy("video.html").id] ?? [];`);
+    assert.ok(!after.includes("stayLive"));
+    await page.close();
+  });
+
+  it("clears stream state when the shared page reloads", async () => {
+    const page = await t.open("video");
+    await t.gesture(page);
+    const opened = await t.api(`const [s] = await scan("video.html"); return b.toggleStream(s, settings);`);
+    assert.ok(opened.code.startsWith("stream-"));
+    assert.equal(await t.api(`return b.isStreaming(tabBy("video.html").id);`), true);
+    await page.reload();
+    await sleep(1500);
+    assert.equal(await t.api(`return b.isStreaming(tabBy("video.html").id);`), false);
+    const features = await t.api(`return (await b.readFeatures())[tabBy("video.html").id] ?? [];`);
+    assert.ok(!features.includes("stayLive"));
+    await page.close();
+  });
+});
+
+describe("panel", () => {
+  it("shows the watch modes in one row, the rest behind tabs, and site icons", async () => {
+    const video = await t.open("video");
+    await video.bringToFront();
+    const panel = await t.browser.newPage();
+    await panel.goto(`chrome-extension://${t.id}/src/ui/popup.html`);
+    await sleep(1800);
+    const layout = await ev(panel, `(() => {
+      const detail = document.querySelector(".detail");
+      const visible = element => element && !element.closest("[hidden]");
+      return {
+        primary: [...detail.querySelectorAll(".primary .button span")].map(span => span.textContent),
+        tabs: [...detail.querySelectorAll(".pane-tabs button")].map(button => button.textContent),
+        boostVisible: visible(detail.querySelector(".boost")),
+        favicon: Boolean(document.querySelector(".row .favicon")),
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
+      };
+    })()`);
+    assert.deepEqual(layout.primary, ["Float", "Stream", "Pop out", "Fill"]);
+    assert.deepEqual(layout.tabs, ["Playback", "Sound", "More"]);
+    assert.equal(layout.favicon, true);
+    assert.equal(layout.overflow, false);
+    await panel.click(".pane-tabs button[data-pane=sound]");
+    await sleep(200);
+    assert.equal(await ev(panel, `!document.querySelector(".boost").closest("[hidden]")`), true);
+    await closeAll([video, panel]);
+  });
+});
+
 describe("pop-out windows", () => {
   it("moves a tab into its own sized window and returns it to the same position", async () => {
     const first = await t.open("plain");

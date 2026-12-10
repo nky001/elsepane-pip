@@ -23,6 +23,8 @@
       <section class="group" aria-labelledby="h-float">
         <h2 id="h-float">Floating and playback</h2>
         <div class="panel">
+          <label class="setting"><span><strong>Floating window</strong><small>The player window has a seek bar, speed, volume boost, and the video’s captions. The basic window is the browser’s own. Protected video and embedded players always use the basic window.</small></span>
+            <select name="floatStyle"><option value="player">Player with captions and controls</option><option value="basic">Basic browser window</option></select></label>
           <label class="setting"><span><strong>Site compatibility</strong><small>Try picture-in-picture even when a player turns its button off. Browser restrictions and protected media still apply.</small></span><input type="checkbox" class="switch" role="switch" name="compatibility"></label>
           <label class="setting"><span><strong>GIFs, animated images, and canvases</strong><small>List animated GIF and APNG images and large canvases as sources. They float through a captured copy and show no controls.</small></span><input type="checkbox" class="switch" role="switch" name="animatedMedia"></label>
           <label class="setting"><span><strong>Pause other videos when one floats</strong><small>Pauses every other playing video in every window as soon as you float, dock, or listen to one.</small></span><input type="checkbox" class="switch" role="switch" name="pauseOthers"></label>

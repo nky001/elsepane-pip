@@ -2,9 +2,9 @@
   "manifest_version": 3,
   "name": "elsepane PiP: Picture in Picture and Video Controller",
   "short_name": "elsepane PiP",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "minimum_chrome_version": "119",
-  "description": "Picture-in-picture for any video. Auto-float on tab switch, pop out, speed control, volume boost, and keep shared tabs live.",
+  "description": "Picture-in-picture for any video, with captions and controls. Stream mode for shared tabs, auto-float, pop out, speed, volume boost.",
   "author": "elsepane",
   "icons": {
     "16": "assets/icons/icon-16.png",
@@ -84,6 +84,9 @@
     },
     "fill-window": {
       "description": "Fill the window with the current video"
+    },
+    "stream-mode": {
+      "description": "Stream mode: keep the shared tab full and float a preview (toggle)"
     },
     "stay-live": {
       "description": "Keep this tab live while you switch away (toggle)"

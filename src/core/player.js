@@ -16,6 +16,8 @@ export function runInFrame(request) {
     let listen;
     let mini;
     let fill;
+    let stream;
+    let doc;
     let prompt;
     let working = false;
     const fail = (code, detail = "") => ({ ok: false, code, detail });
@@ -84,6 +86,7 @@ export function runInFrame(request) {
 
     // The element the user sees floating: a proxy video stands in for its image or canvas.
     function floating() {
+      if (doc) return doc.video;
       const active = nativeVideo();
       return owners.get(active) ?? active;
     }
@@ -125,14 +128,16 @@ export function runInFrame(request) {
         return {
           ...base, label, width, height, ready: true, playing: false, score: 8 + Math.min(22, Math.log2(Math.max(1, width * height))) +
             (onScreen ? 12 : 0) + (base.native ? 500 : 0),
-          mini: false, fill: false, listen: null, canMini: false, canFill: false, canAudio: false, disabled: false,
+          mini: false, fill: false, listen: null, stream: false, streamPreview: false,
+          canMini: false, canFill: false, canStream: false, canAudio: false, disabled: false,
           muted: true, volume: 0, speed: 1, duration: null, time: 0, seekable: false, captions: false, captionShowing: false
         };
       }
       const video = element;
       const isMini = mini?.video === video;
       const isListen = listen?.video === video;
-      const isFill = fill?.video === video;
+      const isStream = stream?.video === video;
+      const isFill = fill?.video === video && !isStream;
       const media = mediaFor(video);
       const playing = !media.paused && !media.ended && media.readyState >= 2;
       const ready = video.readyState > 0 && video.videoWidth > 0;
@@ -144,15 +149,17 @@ export function runInFrame(request) {
       if (playing) score += 85;
       if (playing && !media.muted && media.volume > 0) score += 24;
       if (fullscreen?.contains(video)) score += 160;
-      if (base.native || isMini || isListen || isFill) score += 500;
+      if (base.native || isMini || isListen || isFill || isStream) score += 500;
       const popoverFree = typeof video.showPopover === "function" && !video.hasAttribute("popover");
       return {
         ...base, score, playing, ready,
         label: (video.getAttribute("aria-label") || video.title || "").trim().slice(0, 100),
         width: video.videoWidth, height: video.videoHeight,
         mini: isMini, fill: isFill, listen: isListen ? listen.kind : null,
+        stream: isStream, streamPreview: isStream && Boolean(stream.mirror), player: doc?.video === video,
         canMini: window === top && popoverFree,
         canFill: popoverFree,
+        canStream: popoverFree,
         boost: boosters.get(video)?.level ?? 1,
         boostLimiter: boosters.get(video)?.limiterOn ?? true,
         boostClarity: boosters.get(video)?.clarity ?? false,
@@ -260,7 +267,7 @@ export function runInFrame(request) {
       };
     }
 
-    function watchRemoval(video, cleanup) {
+    function watchRemoval(video, cleanup, { emptied = true } = {}) {
       const observer = new MutationObserver(() => {
         if (!video.isConnected) cleanup();
       });
@@ -271,7 +278,7 @@ export function runInFrame(request) {
       }
       const events = new AbortController();
       const signal = events.signal;
-      video.addEventListener("emptied", cleanup, { signal });
+      if (emptied) video.addEventListener("emptied", cleanup, { signal });
       window.addEventListener("pagehide", cleanup, { signal });
       return () => {
         observer.disconnect();
@@ -347,7 +354,8 @@ export function runInFrame(request) {
       if (!video.showPopover || video.hasAttribute("popover")) return fail("fill-unavailable");
       const restoreLayout = restoreStyles(video, FILL_STYLES);
       const originalControls = video.getAttribute("controls");
-      video.controls = true;
+      // A quiet fill is what viewers of a shared tab see: no notice and no forced controls.
+      if (!options.quiet) video.controls = true;
       video.popover = "manual";
       try {
         video.showPopover();
@@ -357,7 +365,7 @@ export function runInFrame(request) {
         restoreLayout();
         return fail("fill-unavailable");
       }
-      const notice = createNotice(options.popout ? "Popped out. Press Esc to return the tab." : "Filling the window. Press Esc to exit.", {
+      const notice = options.quiet ? { remove() {} } : createNotice(options.popout ? "Popped out. Press Esc to return the tab." : "Filling the window. Press Esc to exit.", {
         cancel: {
           label: options.popout ? "Return to browser" : "Restore video",
           run: () => (options.popout ? chrome.runtime.sendMessage({ action: "popout-return" }).catch(() => {}) : closeFill())
@@ -377,7 +385,8 @@ export function runInFrame(request) {
         restoreLayout();
         video.removeEventListener("toggle", onToggle);
         window.removeEventListener("keydown", onKey, true);
-        chrome.runtime.sendMessage({ action: "fill-closed", popout: Boolean(options.popout) }).catch(() => {});
+        if (options.onClose) options.onClose();
+        else chrome.runtime.sendMessage({ action: "fill-closed", popout: Boolean(options.popout) }).catch(() => {});
       };
       const onToggle = event => {
         if (event.newState === "closed") restoreFill();
@@ -387,7 +396,8 @@ export function runInFrame(request) {
         if (options.popout) chrome.runtime.sendMessage({ action: "popout-return" }).catch(() => {});
         else restoreFill();
       };
-      const cleanup = watchRemoval(video, restoreFill);
+      // Stream mode outlives the player moving to its next video.
+      const cleanup = watchRemoval(video, restoreFill, { emptied: !options.quiet });
       video.addEventListener("toggle", onToggle);
       window.addEventListener("keydown", onKey, true);
       fill = { video, restore: restoreFill };
@@ -430,6 +440,129 @@ export function runInFrame(request) {
         }
       });
       return success("fill-open");
+    }
+
+    // Stream mode is for sharing a tab in a call. The tab shows the video filling
+    // the window, which is what viewers receive, and that never changes while you
+    // work elsewhere. You watch a muted mirror of the same frames in the floating
+    // window, so the original never leaves the page. Switching tabs reopens the
+    // mirror through the browser's automatic picture-in-picture.
+    function createMirror(video) {
+      if (video.mediaKeys) return null; // Protected video captures as black frames.
+      let captured;
+      try {
+        captured = video.captureStream();
+      } catch {
+        return null; // Media from another site without CORS cannot be captured.
+      }
+      const mirror = document.createElement("video");
+      mirror.muted = true;
+      mirror.playsInline = true;
+      mirror.disableRemotePlayback = true;
+      mirror.srcObject = captured;
+      Object.assign(mirror.style, { position: "fixed", left: "0", top: "0", width: "2px", height: "2px",
+        opacity: "0", pointerEvents: "none" });
+      document.documentElement.append(mirror);
+      return { mirror, captured };
+    }
+
+    async function showMirror(state) {
+      const { mirror, video } = state;
+      if (!mirror) return fail("stream-no-preview");
+      if (doc?.video === video) return success("pip-open");
+      if (state.options.player !== false) {
+        const opened = await openPlayer(video, { ...state.options, captured: state.captured, stream: true });
+        if (opened) return opened;
+      }
+      if (nativeVideo() === mirror) return success("pip-open");
+      try {
+        if (mirror.paused) await mirror.play();
+        for (let waited = 0; !mirror.videoWidth && waited < 1500; waited += 50) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        await mirror.requestPictureInPicture();
+        globalThis[Symbol.for("elsepane.media")]?.skipButtons(video);
+        return success("pip-open");
+      } catch (error) {
+        return fail(error.name === "NotAllowedError" ? "activation" : "pip-rejected");
+      }
+    }
+
+    async function openStream(video, options = {}) {
+      let release = () => {};
+      const opened = await openFill(video, { quiet: true, onClose: () => release() });
+      if (!opened.ok) return opened;
+      const made = createMirror(video);
+      const state = { video, options, mirror: made?.mirror ?? null, captured: made?.captured ?? null };
+      const session = window === top ? navigator.mediaSession : null;
+      // The mirror follows the original's play state, and its own buttons drive the original.
+      const onPause = () => { if (!state.mirror.paused) state.mirror.pause(); };
+      const onPlay = () => { if (state.mirror.paused) state.mirror.play().catch(() => {}); };
+      // Closing the floating window pauses the mirror too. That must never pause what
+      // viewers see, so a pause only reaches the original while the mirror is floating.
+      const mirrorPause = () => setTimeout(() => {
+        if (stream !== state || video.paused) return;
+        if (nativeVideo() === state.mirror) video.pause();
+        else state.mirror.play().catch(() => {});
+      }, 200);
+      const mirrorPlay = () => { if (video.paused && nativeVideo() === state.mirror) video.play().catch(() => {}); };
+      // A player that moves to its next video ends the captured tracks. Capture again
+      // so the preview follows, without touching what viewers see.
+      const onLoaded = () => {
+        if (!state.mirror || state.captured.getVideoTracks().some(track => track.readyState === "live")) return;
+        try {
+          const next = video.captureStream();
+          for (const track of state.captured.getTracks()) track.stop();
+          state.captured = next;
+          state.mirror.srcObject = next;
+          if (doc?.video === video) doc.setStream(next);
+          if (!video.paused) state.mirror.play().catch(() => {});
+        } catch { /* The new source cannot be captured. The preview keeps its last frame. */ }
+      };
+      if (state.mirror) {
+        owners.set(state.mirror, video);
+        video.addEventListener("loadeddata", onLoaded);
+        video.addEventListener("pause", onPause);
+        video.addEventListener("play", onPlay);
+        state.mirror.addEventListener("pause", mirrorPause);
+        state.mirror.addEventListener("play", mirrorPlay);
+        try {
+          session?.setActionHandler("enterpictureinpicture", () => void showMirror(state));
+        } catch { /* This browser has no automatic picture-in-picture. */ }
+      }
+      release = () => {
+        if (stream !== state) return;
+        stream = null;
+        if (state.mirror) {
+          video.removeEventListener("pause", onPause);
+          video.removeEventListener("play", onPlay);
+          video.removeEventListener("loadeddata", onLoaded);
+          state.mirror.removeEventListener("pause", mirrorPause);
+          state.mirror.removeEventListener("play", mirrorPlay);
+          if (nativeVideo() === state.mirror) document.exitPictureInPicture().catch(() => {});
+          if (doc?.video === video) doc.close();
+          for (const track of state.captured.getTracks()) track.stop();
+          state.mirror.srcObject = null;
+          state.mirror.remove();
+          owners.delete(state.mirror);
+          try {
+            session?.setActionHandler("enterpictureinpicture", null);
+          } catch { /* Nothing was registered. */ }
+          globalThis[Symbol.for("elsepane.media")]?.rearm?.();
+        }
+        if (fill?.video === video) fill.restore();
+        chrome.runtime.sendMessage({ action: "stream-closed" }).catch(() => {});
+      };
+      state.release = release;
+      stream = state;
+      if (!state.mirror) return success("stream-no-preview");
+      const shown = await showMirror(state);
+      return success(shown.ok ? "stream-open" : "stream-ready");
+    }
+
+    async function closeStream() {
+      stream?.release();
+      return success("stream-closed");
     }
 
     function startListen(video, fallback) {
@@ -656,6 +789,381 @@ export function runInFrame(request) {
       }
     }
 
+    // The player window ---------------------------------------------------------
+    // A document picture-in-picture window holds a muted mirror of the video with
+    // real controls and the page's captions. Sound and playback stay with the
+    // original element in the page, so the site's own player is never moved.
+    const CAPTION_SELECTOR = [
+      ".ytp-caption-segment", ".player-timedtext-text-container", ".vjs-text-track-cue", ".jw-text-track-cue",
+      ".shaka-text-container span", ".plyr__caption", ".atvwebplayersdk-captions-text", ".dss-subtitle-renderer-line",
+      "[class*='caption-text' i]", "[class*='captions-text' i]", "[class*='subtitle-text' i]"
+    ].join(",");
+    const PLAYER_ICONS = {
+      play: ["M8 5.5v13l10-6.5z"], pause: ["M8.5 5v14M15.5 5v14"],
+      back: ["M11 7L6 12l5 5", "M18 7l-5 5 5 5"], forward: ["M13 7l5 5-5 5", "M6 7l5 5-5 5"],
+      volume: ["M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z", "M15.5 9a4 4 0 0 1 0 6"],
+      mute: ["M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z", "M16 9.5l4.5 5M20.5 9.5l-4.5 5"],
+      captions: ["M3.5 6h17v12h-17z", "M7 11h3M14 11h3M7 14.5h6"]
+    };
+    const PLAYER_CSS = `
+      :root { color-scheme: dark; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #f4f4f5;
+        font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+      body { cursor: default; }
+      body.idle { cursor: none; }
+      video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+      .captions { position: absolute; left: 5%; right: 5%; bottom: 7%; text-align: center; pointer-events: none;
+        transition: bottom 160ms ease-out; }
+      body.show .captions { bottom: calc(96px + 2%); }
+      .captions span { white-space: pre-line; background: rgba(0, 0, 0, .8); padding: .08em .4em; line-height: 1.4;
+        -webkit-box-decoration-break: clone; box-decoration-break: clone;
+        font-size: calc(var(--caption-scale, 1) * clamp(14px, 4.4vw, 34px)); font-weight: 500; }
+      .ui { opacity: 0; transition: opacity 160ms ease-out; }
+      body.show .ui { opacity: 1; }
+      .top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+      .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+        background: rgba(0, 0, 0, .66); font-size: 11.5px; font-weight: 650; }
+      .badge i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+      .badge.always { opacity: 1; }
+      .controls { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 4px; padding: 30px 10px 8px;
+        background: linear-gradient(to top, rgba(0, 0, 0, .82), rgba(0, 0, 0, 0)); }
+      .line { display: flex; align-items: center; gap: 2px; min-width: 0; }
+      .seek { flex: 1; min-width: 0; margin: 0 4px; height: 18px; accent-color: #f4f4f5; cursor: pointer; }
+      .volume { width: 74px; accent-color: #f4f4f5; cursor: pointer; }
+      .time { padding: 0 4px; font-size: 11.5px; font-variant-numeric: tabular-nums; opacity: .86; white-space: nowrap; }
+      .spacer { flex: 1; }
+      button { appearance: none; display: inline-grid; place-items: center; min-width: 32px; height: 32px; padding: 0;
+        border: 0; border-radius: 7px; color: inherit; background: transparent; font: inherit; font-weight: 650;
+        cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
+      button.text { padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+      button:hover { background: rgba(255, 255, 255, .16); }
+      button:active { background: rgba(255, 255, 255, .26); }
+      button[aria-pressed="true"] { color: #000; background: #f4f4f5; }
+      button:disabled { opacity: .4; cursor: default; background: transparent; }
+      :focus-visible { outline: 2px solid #f4f4f5; outline-offset: 1px; }
+      svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
+        stroke-linecap: round; stroke-linejoin: round; }
+      .note { position: absolute; top: 10px; right: 12px; max-width: 70%; padding: 6px 10px; border-radius: 8px;
+        background: rgba(0, 0, 0, .8); font-size: 12px; opacity: 0; transition: opacity 160ms ease-out; pointer-events: none; }
+      .note.on { opacity: 1; }
+      @media (max-width: 420px) { .wide { display: none; } }
+      @media (max-width: 300px) { .roomy { display: none; } }
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    `;
+
+    const canPlayer = () => window === top && typeof globalThis.documentPictureInPicture?.requestWindow === "function";
+    const siteKey = () => location.hostname || "local";
+    const clock = seconds => {
+      const total = Math.max(0, Math.floor(seconds || 0));
+      const hours = Math.floor(total / 3600);
+      const rest = `${String(Math.floor((total % 3600) / 60)).padStart(hours ? 2 : 1, "0")}:${String(total % 60).padStart(2, "0")}`;
+      return hours ? `${hours}:${rest}` : rest;
+    };
+
+    // The page's player area: the largest ancestor that still hugs the video.
+    function playerBox(video) {
+      const area = rect => rect.width * rect.height;
+      const own = video.getBoundingClientRect();
+      let box = video.parentElement;
+      for (let node = box, depth = 0; node && depth < 6; node = node.parentElement, depth++) {
+        if (area(node.getBoundingClientRect()) > area(own) * 1.6 + 1) break;
+        box = node;
+      }
+      return box;
+    }
+
+    // Captions come from the video's text tracks, or from the site's own caption
+    // overlay when the site draws captions itself.
+    function captionText(video, box) {
+      for (const track of video.textTracks) {
+        if (!["captions", "subtitles"].includes(track.kind) || track.mode === "disabled") continue;
+        const cues = Array.from(track.activeCues ?? []);
+        if (cues.length) return cues.map(cue => String(cue.text ?? "").replace(/<[^>]*>/g, "")).join("\n").trim();
+        if (track.mode === "showing") return "";
+      }
+      if (!box?.isConnected) return "";
+      const found = Array.from(box.querySelectorAll(CAPTION_SELECTOR)).filter(element =>
+        !element.querySelector(CAPTION_SELECTOR) && (element.checkVisibility?.() ?? true));
+      return [...new Set(found.map(element => element.innerText.trim()).filter(text => text && text.length < 400))].join("\n");
+    }
+
+    function closeFloatingNow() {
+      if (doc) doc.close();
+      return nativeVideo() ? document.exitPictureInPicture().catch(() => {}) : Promise.resolve();
+    }
+
+    // Returns null when this video can't be mirrored, so the caller uses native picture-in-picture.
+    async function openPlayer(video, options = {}) {
+      if (!canPlayer() || video.mediaKeys || !video.videoWidth) return null;
+      let captured = options.captured ?? null;
+      const owned = !captured;
+      if (!captured) {
+        try {
+          captured = video.captureStream();
+        } catch {
+          return null;
+        }
+      }
+      const stopOwned = () => { if (owned) for (const track of captured.getTracks()) track.stop(); };
+      const stored = await chrome.storage.local.get(["playerSizes", "playerCaptions"]).catch(() => ({}));
+      const saved = stored.playerSizes?.[siteKey()];
+      const prefs = { captions: stored.playerCaptions?.on ?? true, scale: stored.playerCaptions?.scale ?? 1 };
+      const ratio = video.videoWidth / video.videoHeight || 16 / 9;
+      const width = Math.round(Math.max(240, Math.min(1600, saved?.width ?? 480)));
+      const height = Math.round(Math.max(135, Math.min(1200, saved?.height ?? width / ratio)));
+      if (doc) doc.close();
+      if (nativeVideo()) await document.exitPictureInPicture().catch(() => {});
+      let pip;
+      try {
+        pip = await globalThis.documentPictureInPicture.requestWindow({ width, height });
+      } catch (error) {
+        stopOwned();
+        if (error.name === "NotAllowedError") return fail("activation");
+        return null;
+      }
+
+      const d = pip.document;
+      d.title = document.title || "elsepane PiP";
+      const sheet = new pip.CSSStyleSheet();
+      sheet.replaceSync(PLAYER_CSS);
+      d.adoptedStyleSheets = [sheet];
+      const make = (tag, props = {}, ...children) => {
+        const element = d.createElement(tag);
+        for (const [name, value] of Object.entries(props)) {
+          if (name === "class") element.className = value;
+          else if (name === "text") element.textContent = value;
+          else element.setAttribute(name, value);
+        }
+        element.append(...children);
+        return element;
+      };
+      const glyph = name => {
+        const svg = d.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        for (const path of PLAYER_ICONS[name]) {
+          const shape = d.createElementNS("http://www.w3.org/2000/svg", "path");
+          shape.setAttribute("d", path);
+          svg.append(shape);
+        }
+        return svg;
+      };
+      const button = (label, content, extra = "") => {
+        const element = make("button", { type: "button", "aria-label": label, title: label, class: extra });
+        element.append(content);
+        return element;
+      };
+
+      const view = make("video", { muted: "", autoplay: "", playsinline: "" });
+      view.muted = true;
+      view.srcObject = captured;
+      view.play().catch(() => {});
+      const captionLine = make("span");
+      const captions = make("div", { class: "captions", "aria-live": "off" }, captionLine);
+      const note = make("div", { class: "note", role: "status" });
+      const badge = make("span", { class: "badge", title: "Viewers of the shared tab see the full video" }, make("i"), "Live to viewers");
+      const top = make("div", { class: "top ui" });
+      if (options.stream) top.append(badge);
+
+      const step = options.seekStep ?? 10;
+      const play = button("Play", glyph("play"));
+      const back = button(`Back ${step} seconds`, glyph("back"), "roomy");
+      const forward = button(`Forward ${step} seconds`, glyph("forward"), "roomy");
+      const seek = make("input", { type: "range", class: "seek", min: "0", max: "1", step: "0.1", value: "0", "aria-label": "Position" });
+      const time = make("span", { class: "time" });
+      const mute = button("Mute", glyph("volume"));
+      const volume = make("input", { type: "range", class: "volume wide", min: "0", max: "1", step: "0.05", "aria-label": "Volume" });
+      const speed = button("Speed", "1×", "text");
+      const boost = button("Volume boost", "Boost", "text wide");
+      const cc = button("Captions", glyph("captions"));
+      const size = button("Caption size", "Aa", "text roomy");
+      const controls = make("div", { class: "controls ui" },
+        make("div", { class: "line" }, seek),
+        make("div", { class: "line" }, play, back, forward, time, make("span", { class: "spacer" }), cc, size, speed, boost, mute, volume));
+      d.body.append(view, captions, top, controls, note);
+
+      let noteTimer;
+      const say = text => {
+        pip.clearTimeout(noteTimer);
+        note.textContent = text;
+        note.classList.add("on");
+        noteTimer = pip.setTimeout(() => note.classList.remove("on"), 2600);
+      };
+      const run = async (command, value) => {
+        const result = await control(video, command, value);
+        if (!result.ok) say({ activation: "Click once in the video’s tab, then try again.", "boost-blocked": "This site’s audio can’t be boosted.",
+          "boost-unavailable": "This video can’t be boosted.", "boost-silent": "No sound is reaching the booster.",
+          "not-seekable": "This video can’t be seeked.", "no-captions": "This video has no caption track." }[result.code] ?? "That didn’t work on this player.");
+        update();
+        return result;
+      };
+      const savePrefs = () => chrome.storage.local.set({ playerCaptions: { on: prefs.captions, scale: prefs.scale } }).catch(() => {});
+
+      play.addEventListener("click", () => void run("play"));
+      back.addEventListener("click", () => void run("seek", { offset: -step }));
+      forward.addEventListener("click", () => void run("seek", { offset: step }));
+      seek.addEventListener("input", () => { time.textContent = `${clock(Number(seek.value))} / ${clock(video.duration)}`; });
+      seek.addEventListener("change", () => void run("seek", { absolute: Number(seek.value) }));
+      mute.addEventListener("click", () => void run("mute"));
+      volume.addEventListener("input", () => void run("volume", Number(volume.value)));
+      const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+      speed.addEventListener("click", event => {
+        const current = mediaFor(video).playbackRate;
+        const index = SPEEDS.findIndex(value => value > current + 0.001);
+        const next = event.shiftKey ? [...SPEEDS].reverse().find(value => value < current - 0.001) ?? SPEEDS.at(-1) : SPEEDS[index] ?? SPEEDS[0];
+        void run("speed", next);
+      });
+      const BOOSTS = [1, 2, 4, 6, 10].filter(level => level <= (options.boostMax ?? 10));
+      boost.addEventListener("click", () => {
+        const current = boosters.get(video)?.level ?? 1;
+        const next = BOOSTS.find(level => level > current + 0.01) ?? 1;
+        void run("boost", { gain: next, limiter: options.boostLimiter !== false, clarity: Boolean(options.boostClarity) });
+      });
+      cc.addEventListener("click", () => {
+        prefs.captions = !prefs.captions;
+        const tracks = Array.from(video.textTracks).filter(track => ["captions", "subtitles"].includes(track.kind));
+        if (prefs.captions && tracks.length && !tracks.some(track => track.mode !== "disabled")) void run("captions");
+        void savePrefs();
+        update();
+      });
+      size.addEventListener("click", () => {
+        const scales = [0.8, 1, 1.25, 1.5];
+        prefs.scale = scales[(scales.indexOf(prefs.scale) + 1) % scales.length];
+        void savePrefs();
+        update();
+      });
+
+      // Controls show on movement and while paused, and fade after a short rest.
+      let idleTimer;
+      const wake = () => {
+        d.body.classList.add("show");
+        d.body.classList.remove("idle");
+        pip.clearTimeout(idleTimer);
+        idleTimer = pip.setTimeout(() => {
+          if (mediaFor(video).paused || controls.matches(":hover") || controls.contains(d.activeElement)) return;
+          d.body.classList.remove("show");
+          d.body.classList.add("idle");
+        }, 2200);
+      };
+      d.addEventListener("pointermove", wake);
+      d.addEventListener("pointerdown", wake);
+      d.addEventListener("focusin", wake);
+      view.addEventListener("dblclick", () => void run("play"));
+      d.addEventListener("keydown", event => {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.target.matches?.("input")) return;
+        const keys = {
+          " ": () => run("play"), k: () => run("play"), m: () => run("mute"), c: () => cc.click(),
+          ArrowLeft: () => run("seek", { offset: -step }), ArrowRight: () => run("seek", { offset: step }),
+          ArrowUp: () => run("volume", Math.min(1, mediaFor(video).volume + 0.1)),
+          ArrowDown: () => run("volume", Math.max(0, mediaFor(video).volume - 0.1)),
+          "[": () => run("speed", [...SPEEDS].reverse().find(value => value < mediaFor(video).playbackRate - 0.001) ?? SPEEDS[0]),
+          "]": () => run("speed", SPEEDS.find(value => value > mediaFor(video).playbackRate + 0.001) ?? SPEEDS.at(-1))
+        };
+        const handler = keys[event.key] ?? keys[event.key.toLowerCase()];
+        if (!handler) return;
+        event.preventDefault();
+        wake();
+        void handler();
+      });
+
+      let box = playerBox(video);
+      let ticks = 0;
+      let lastCaption = null;
+      function update() {
+        const media = mediaFor(video);
+        const playing = !media.paused && !media.ended;
+        play.replaceChildren(glyph(playing ? "pause" : "play"));
+        play.setAttribute("aria-label", playing ? (options.stream ? "Pause for everyone" : "Pause") : (options.stream ? "Play for everyone" : "Play"));
+        play.title = play.getAttribute("aria-label");
+        const seekable = Number.isFinite(media.duration) && media.seekable.length > 0;
+        seek.disabled = back.disabled = forward.disabled = !seekable;
+        if (seekable) {
+          seek.max = String(media.duration);
+          if (d.activeElement !== seek) seek.value = String(media.currentTime);
+          time.textContent = `${clock(media.currentTime)} / ${clock(media.duration)}`;
+        } else {
+          time.textContent = "Live";
+        }
+        const muted = media.muted || media.volume === 0;
+        mute.replaceChildren(glyph(muted ? "mute" : "volume"));
+        mute.setAttribute("aria-label", muted ? "Unmute" : "Mute");
+        if (d.activeElement !== volume) volume.value = String(muted ? 0 : media.volume);
+        speed.textContent = `${Math.round(media.playbackRate * 100) / 100}×`;
+        const level = boosters.get(video)?.level ?? 1;
+        boost.textContent = level > 1 ? `${Math.round(level * 100)}%` : "Boost";
+        boost.setAttribute("aria-pressed", String(level > 1));
+        boost.disabled = Boolean(video.mediaKeys || video.srcObject);
+        cc.setAttribute("aria-pressed", String(prefs.captions));
+        size.hidden = !prefs.captions;
+        d.documentElement.style.setProperty("--caption-scale", String(prefs.scale));
+        if (!playing) wake();
+      }
+      const tick = () => {
+        if (!video.isConnected) return state.close();
+        if (++ticks % 20 === 0) box = playerBox(video);
+        const text = prefs.captions ? captionText(video, box) : "";
+        if (text !== lastCaption) {
+          lastCaption = text;
+          captionLine.textContent = text;
+          captions.hidden = !text;
+        }
+        if (ticks % 2 === 0) update();
+      };
+      const timer = pip.setInterval(tick, 200);
+
+      // A player that moves to its next video ends the captured tracks: capture again.
+      const setStream = next => {
+        captured = next;
+        view.srcObject = next;
+        view.play().catch(() => {});
+      };
+      const onLoaded = () => {
+        if (!owned || captured.getVideoTracks().some(track => track.readyState === "live")) return;
+        try {
+          const next = video.captureStream();
+          for (const track of captured.getTracks()) track.stop();
+          setStream(next);
+        } catch { /* The new source can't be captured. The window keeps its last frame. */ }
+      };
+      video.addEventListener("loadeddata", onLoaded);
+
+      let sizeTimer;
+      pip.addEventListener("resize", () => {
+        pip.clearTimeout(sizeTimer);
+        sizeTimer = pip.setTimeout(async () => {
+          const all = (await chrome.storage.local.get("playerSizes").catch(() => ({}))).playerSizes ?? {};
+          all[siteKey()] = { width: pip.innerWidth, height: pip.innerHeight };
+          const keys = Object.keys(all);
+          for (const key of keys.slice(0, Math.max(0, keys.length - 100))) delete all[key];
+          await chrome.storage.local.set({ playerSizes: all }).catch(() => {});
+        }, 400);
+      });
+
+      const state = {
+        video, window: pip, setStream,
+        close: () => {
+          if (doc !== state) return;
+          doc = null;
+          pip.clearInterval(timer);
+          pip.clearTimeout(idleTimer);
+          pip.clearTimeout(noteTimer);
+          video.removeEventListener("loadeddata", onLoaded);
+          window.removeEventListener("pagehide", state.close);
+          view.srcObject = null;
+          stopOwned();
+          if (!pip.closed) pip.close();
+        }
+      };
+      // The tick closes the window when the video leaves the page.
+      window.addEventListener("pagehide", state.close);
+      pip.addEventListener("pagehide", () => state.close(), { once: true });
+      doc = state;
+      update();
+      tick();
+      wake();
+      return success("pip-open");
+    }
+
     // Volume boost routes the element's sound through Web Audio: a high-pass and
     // presence stage (optional), a gain stage, then a limiter so extreme gain
     // squashes peaks instead of clipping them. Routing an element through Web
@@ -809,6 +1317,7 @@ export function runInFrame(request) {
     }
 
     async function leaveAll(except) {
+      if (stream && stream.video !== except) await closeStream();
       if (mini && mini.video !== except) await closeMini();
       if (fill && fill.video !== except) await closeFill();
       if (listen && listen.video !== except) await closeListen();
@@ -822,40 +1331,55 @@ export function runInFrame(request) {
         switch (options.action) {
           case "native":
             if (floating() === element) {
-              await document.exitPictureInPicture();
+              await closeFloatingNow();
               return success("pip-closed");
             }
+            if (stream?.video === element) return await showMirror(stream);
             if (isVideo) {
               if (mini?.video === element) await closeMini();
               if (fill?.video === element) await closeFill();
               if (listen?.video === element) await closeListen();
+              if (options.player !== false) {
+                const opened = await openPlayer(element, options);
+                if (opened) return opened;
+              }
             }
             return await openNative(element, options.compatibility, options.skipButtons !== false);
           case "mini":
             if (!isVideo) return fail("kind-unsupported");
             if (mini?.video === element) return await closeMini();
+            if (stream?.video === element) await closeStream();
             await leaveAll(element);
-            if (nativeVideo()) await document.exitPictureInPicture();
+            await closeFloatingNow();
             return await openMini(element);
           case "fill":
             if (!isVideo) return fail("kind-unsupported");
             if (fill?.video === element) return await closeFill();
             await leaveAll(element);
-            if (nativeVideo()) await document.exitPictureInPicture();
+            await closeFloatingNow();
             return await openFill(element, options);
+          case "stream":
+            if (!isVideo) return fail("kind-unsupported");
+            if (stream?.video === element) return await closeStream();
+            await leaveAll(element);
+            if (fill?.video === element) await closeFill();
+            await closeFloatingNow();
+            return await openStream(element, options);
           case "listen":
             if (!isVideo) return fail("kind-unsupported");
             if (listen?.video === element) return await closeListen();
             if (listen) await closeListen();
+            if (stream?.video === element) await closeStream();
             if (mini?.video === element) await closeMini();
             if (fill?.video === element) await closeFill();
-            if (floating() === element) await document.exitPictureInPicture();
+            if (floating() === element) await closeFloatingNow();
             return await startListen(element, options.listenFallback);
           case "close":
             if (floating() === element) {
-              await document.exitPictureInPicture();
+              await closeFloatingNow();
               return success("pip-closed");
             }
+            if (stream?.video === element) return await closeStream();
             if (mini?.video === element) return await closeMini();
             if (fill?.video === element) return await closeFill();
             if (listen?.video === element) return await closeListen();
@@ -881,7 +1405,8 @@ export function runInFrame(request) {
       if (options.action === "frame-fill") return stretchFrame(options.src, options.on);
       if (options.action === "scan") {
         const active = floating();
-        const elements = findVideos();
+        // Mirrors and proxies stand in for another element, so they are never listed themselves.
+        const elements = findVideos().filter(element => !owners.has(element));
         if (options.animated) elements.push(...findVisuals());
         if (active && !elements.includes(active)) elements.push(active);
         const policy = policyStatus();
