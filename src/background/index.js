@@ -5,7 +5,7 @@ import {
 } from "../core/browser.js";
 import { syncSiteScripts } from "../core/sites.js";
 import {
-  fillWindow, forgetTab, forgetWindow, leaveWindowFullscreen, popOut, readPopouts, returnTab
+  fillWindow, forgetTab, forgetWindow, leaveWindowFullscreen, notePopoutTime, popOut, readPopouts, resumePopout, returnTab
 } from "../core/windows.js";
 
 const nativeMenu = "elsepane-pip-native";
@@ -46,6 +46,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (change.status === "loading" || change.status === "complete") void reapplyFeatures(tabId);
   if (change.status === "complete") void settleStream(tab);
+  if (change.status === "complete") void resumePopout(tab);
 });
 
 // A reload or a new page ends stream mode inside the page. Its tab state goes with it.
@@ -180,11 +181,12 @@ async function onWindowing(origin, settingsPromise, command) {
   }
   const [entry, settings] = await Promise.all([scanTab(origin), settingsPromise]);
   const videos = entry.sources.filter(source => source.kind === "video");
-  const source = videos.find(item => item.stream || item.fill || item.native) ??
+  const source = videos.find(item => item.fullscreen || item.stream || item.fill || item.native) ??
     smartVideo(command === "pop-out" ? entry.sources : videos, settings);
   if (!source) return noSource(entry);
   if (command === "pin-video") return togglePin(source);
   if (command === "stream-mode") return toggleStream(source, settings);
+  if (command === "fullscreen-video") return act(source, "fullscreen", settings);
   if (command === "pop-out") return popOut(source, settings);
   return fillWindow(source, settings);
 }
@@ -192,7 +194,7 @@ async function onWindowing(origin, settingsPromise, command) {
 const playbackCommands = new Set([
   "play-pause", "mute", "seek-back", "seek-forward", "pause-all", "boost-up", "boost-down", "speed-up", "speed-down", "speed-reset"
 ]);
-const windowingCommands = new Set(["pop-out", "fill-window", "stream-mode", "stay-live", "smooth-fullscreen", "pin-video"]);
+const windowingCommands = new Set(["pop-out", "fill-window", "fullscreen-video", "stream-mode", "stay-live", "smooth-fullscreen", "pin-video"]);
 
 chrome.commands.onCommand.addListener((command, tab) => {
   const number = Number(/^pip-tab-([1-9])$/.exec(command)?.[1] || 0);
@@ -235,6 +237,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     void onPlaying(sender.tab);
   } else if (message?.action === "frame-ready") {
     if (sender.frameId > 0 && typeof sender.documentId === "string") void applyFeaturesToFrame(sender.tab.id, sender.documentId);
+  } else if (message?.action === "popout-time") {
+    if (Number.isFinite(message.time) && message.time >= 0) void notePopoutTime(sender.tab.id, message.time, sender.tab.url);
   } else if (message?.action === "popout-return") {
     void returnTab(sender.tab.id);
   } else if (message?.action === "stream-closed") {

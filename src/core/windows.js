@@ -1,10 +1,11 @@
-import { act, inSource, readFeatures, record, releaseFrame, scanTab, setFeature, withState } from "./browser.js";
+import { act, control, inSource, readFeatures, record, releaseFrame, scanTab, setFeature, withState } from "./browser.js";
 
 // The browser allows one native picture-in-picture window at a time. A popped-out
 // tab is the way to keep several videos on screen: the tab moves into its own
 // small window, and its video fills that window. The tab keeps playing as the
 // same page, so nothing reloads, and "Return" puts it back where it came from.
 const POPOUTS = "popouts";
+const RESUME = "popoutResume";
 const FULLSCREEN = "windowFullscreen";
 const CASCADE = 36;
 
@@ -66,7 +67,9 @@ export async function popOut(source, settings) {
   // Stay live keeps a popped-out video playing, and is undone on return.
   const liveAlready = (await readFeatures())[tab.id]?.includes("stayLive");
   const autoLive = settings.popoutStayLive && !liveAlready && (await setFeature(tab.id, "stayLive", true)).ok;
-  await updatePopouts(popouts => { popouts[tab.id] = { windowId: tab.windowId, index: tab.index, popoutWindowId: created.id, autoLive }; });
+  await updatePopouts(popouts => {
+    popouts[tab.id] = { windowId: tab.windowId, index: tab.index, popoutWindowId: created.id, autoLive, url: tab.url, time: null };
+  });
 
   let result = { ok: true, code: autoLive ? "popout-live" : "popout-open" };
   if (source.kind === "video") {
@@ -79,12 +82,26 @@ export async function popOut(source, settings) {
   return result;
 }
 
+// A small window the extension did not record, such as one the browser restored
+// after a restart, still goes back: into the browser window used last.
+async function untrackedHome(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    const window = await chrome.windows.get(tab.windowId);
+    if (window.type !== "popup") return null;
+    const normal = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+    return { windowId: normal.id, index: -1, autoLive: false };
+  } catch {
+    return null;
+  }
+}
+
 export async function returnTab(tabId) {
   const home = await updatePopouts(popouts => {
     const found = popouts[tabId];
     delete popouts[tabId];
     return found;
-  });
+  }) ?? await untrackedHome(tabId);
   if (!home) return { ok: false, code: "popout-missing" };
 
   try {
@@ -124,14 +141,81 @@ export async function fillWindow(source, settings) {
   return result;
 }
 
-export function forgetWindow(windowId) {
+// Where a popped-out tab's video is, so closing its window can reopen it there.
+export function notePopoutTime(tabId, time, url) {
   return updatePopouts(popouts => {
-    for (const [tabId, home] of Object.entries(popouts)) if (home.popoutWindowId === windowId) delete popouts[tabId];
+    if (!popouts[tabId]) return;
+    popouts[tabId].time = time;
+    if (/^(?:https?|file):/i.test(url ?? "")) popouts[tabId].url = url;
   });
 }
 
+// Closing a pop-out window closes its tab with it, which would lose the video.
+// The page reopens in its original window and position instead, and the video
+// resumes where it was. Each record is taken once, whichever event arrives first.
+async function reopen(match) {
+  const homes = await updatePopouts(popouts => {
+    const taken = [];
+    for (const [tabId, home] of Object.entries(popouts)) {
+      if (!match(Number(tabId), home)) continue;
+      taken.push(home);
+      delete popouts[tabId];
+    }
+    return taken;
+  });
+  for (const home of homes) {
+    if (!/^(?:https?|file):/i.test(home.url ?? "")) continue;
+    let windowId = home.windowId;
+    try {
+      await chrome.windows.get(windowId);
+    } catch {
+      windowId = undefined;
+    }
+    try {
+      const tab = await chrome.tabs.create({ url: home.url, active: true, ...(windowId ? { windowId, index: home.index } : {}) });
+      if (windowId) await chrome.windows.update(windowId, { focused: true }).catch(() => {});
+      if (Number.isFinite(home.time) && home.time > 2) {
+        await withState(async () => {
+          const pending = (await chrome.storage.session.get(RESUME))[RESUME] ?? {};
+          pending[tab.id] = home.time;
+          await chrome.storage.session.set({ [RESUME]: pending });
+        });
+      }
+      void record("popout-closed", { ok: true, code: "popout-reopened" });
+    } catch { /* The page can't be reopened, for example a restricted page. */ }
+  }
+}
+
+export function forgetWindow(windowId) {
+  return reopen((tabId, home) => home.popoutWindowId === windowId);
+}
+
 export function forgetTab(tabId) {
-  return updatePopouts(popouts => { delete popouts[tabId]; });
+  return reopen(id => id === tabId);
+}
+
+// The reopened page seeks its video back to where the pop-out was, once it is ready.
+export async function resumePopout(tab) {
+  const waiting = (await chrome.storage.session.get(RESUME).catch(() => ({})))[RESUME];
+  if (!waiting || !(tab.id in waiting)) return;
+  const time = await withState(async () => {
+    const pending = (await chrome.storage.session.get(RESUME))[RESUME] ?? {};
+    const value = pending[tab.id];
+    if (value === undefined) return undefined;
+    delete pending[tab.id];
+    await chrome.storage.session.set({ [RESUME]: pending });
+    return value;
+  });
+  if (time === undefined) return;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const entry = await scanTab(tab).catch(() => null);
+    const video = entry?.sources.find(source => source.kind === "video" && source.ready && source.seekable && source.duration);
+    if (video) {
+      await control(video, "seek", { absolute: Math.min(time, video.duration - 1) });
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
 }
 
 // Browser fullscreen is a window state, so it survives switching tabs. It is

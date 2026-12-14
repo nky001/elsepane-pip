@@ -28,11 +28,12 @@ const ICONS = {
   image: ["M4 5h16v14H4z", "M4 16l5-5 4 4 3-3 4 4"],
   canvas: ["M4 4.5h16v15H4z", "M7.5 15.5l3-7 3 5 2-3 2 5"],
   video: ["M3.5 6h12v12h-12z", "M15.5 10l5-3v10l-5-3"],
-  stream: ["M3.5 5.5h17v11h-17z", "M8 20h8M12 16.5V20", "M10.5 9l4 2-4 2z"]
+  stream: ["M3.5 5.5h17v11h-17z", "M8 20h8M12 16.5V20", "M10.5 9l4 2-4 2z"],
+  expand: ["M14 4.5h5.5V10", "M10 19.5H4.5V14", "M19.5 4.5L14 10", "M4.5 19.5L10 14"]
 };
 
 const state = {
-  settings: defaults, origin: null, entries: [], sources: [], pins: [], features: {}, popouts: {},
+  settings: defaults, origin: null, entries: [], sources: [], pins: [], features: {}, popouts: {}, popupWindows: new Set(),
   selectedKey: null, scope: "window", loading: false, busy: false, ready: false, windowOrder: new Map(),
   pane: (() => { try { return localStorage.getItem("elsepane.pane") ?? "playback"; } catch { return "playback"; } })()
 };
@@ -69,6 +70,8 @@ const sourceOf = key => state.sources.find(source => source.key === key);
 const entryOf = source => state.entries.find(entry => entry.tab.id === source.tabId);
 const selected = () => sourceOf(state.selectedKey);
 const isLocal = entry => entry.tab.windowId === state.origin?.windowId;
+// A tab is popped out when it sits in its own small window, recorded or restored by the browser.
+const popped = source => Boolean(state.popouts[source.tabId]) || state.popupWindows.has(entryOf(source)?.tab.windowId);
 
 function hostOf(entry) {
   try {
@@ -98,6 +101,8 @@ function faviconSrc(entry) {
 function modeText(source) {
   if (source.stream) return source.native ? "Streaming, preview open" : "Streaming";
   if (source.native) return "Floating";
+  if (source.fullscreen) return "Full screen";
+  if (popped(source)) return "Popped out";
   if (source.fill) return "Filling window";
   if (source.mini) return "Docked";
   if (source.listen === "hidden") return "Picture hidden";
@@ -196,7 +201,7 @@ const doControl = (source, command, value) => control(source, command, value);
 function chipsFor(source, entry) {
   const chips = [];
   if (isPinned(source, state.pins)) chips.push(["Pinned", false, "Shortcuts and the next-video key use this video first"]);
-  if (state.popouts[source.tabId]) chips.push(["Own window", true, "This tab is in its own window. Use Return to put it back"]);
+  if (popped(source)) chips.push(["Own window", true, "This tab is in its own window. Return or closing that window puts it back"]);
   if (state.features[source.tabId]?.includes("stayLive")) chips.push(["Stay live", false, "This tab keeps playing and rendering while hidden"]);
   if (source.boost > 1) chips.push([`Boost ${Math.round(source.boost * 100)}%`, false, `Volume is boosted to ${Math.round(source.boost * 100)}%`]);
   if (source.frameId > 0) chips.push(["Embedded", false, "Plays inside an embedded frame on the page"]);
@@ -368,6 +373,24 @@ function buildDetail(initial) {
     forward.addEventListener("click", () => void commit(() => doControl(source(), "seek", { offset: state.settings.seekStep }), source()));
     const speedLine = h("div", { class: "detail-line" }, back, forward, h("span", { style: "flex:1" }), speed);
 
+    // Loop a section, stop later, or keep a frame.
+    const loopA = h("button", { type: "button", class: "button", text: "A", "aria-label": "Set loop start", tip: "Set where the loop starts: the current moment" });
+    const loopB = h("button", { type: "button", class: "button", text: "B", "aria-label": "Set loop end", tip: "Set where the loop ends and start repeating the section" });
+    const loopClear = h("button", { type: "button", class: "button", text: "Clear", tip: "Stop looping" });
+    const loopText = h("span", { class: "tool-text" });
+    loopA.addEventListener("click", () => void commit(() => doControl(source(), "loop", "a"), source()));
+    loopB.addEventListener("click", () => void commit(() => doControl(source(), "loop", "b"), source()));
+    loopClear.addEventListener("click", () => void commit(() => doControl(source(), "loop", "clear"), source()));
+    const loopLine = h("div", { class: "detail-line tool" }, h("strong", { text: "Loop" }), loopText, loopA, loopB, loopClear);
+    const sleep = h("select", { "aria-label": "Sleep timer", tip: "Stop playback later. The sound fades out over the last few seconds" },
+      ...[["0", "Off"], ["15", "In 15 minutes"], ["30", "In 30 minutes"], ["60", "In 1 hour"], ["end", "At the end of this video"]]
+        .map(([value, text]) => new Option(text, value)));
+    sleep.addEventListener("change", () => void commit(() => doControl(source(), "sleep", sleep.value === "end" ? "end" : Number(sleep.value)), source()));
+    const sleepText = h("span", { class: "tool-text" });
+    const snapshot = h("button", { type: "button", class: "button", text: "Save frame", tip: "Save the current frame as an image in your downloads" });
+    snapshot.addEventListener("click", () => void commit(() => doControl(source(), "snapshot"), source()));
+    const sleepLine = h("div", { class: "detail-line tool" }, h("strong", { text: "Sleep" }), sleepText, sleep, snapshot);
+
     // Volume boost sits right under the volume slider, with one-tap levels.
     const boostMax = () => state.settings.boostMax;
     const level = h("input", { type: "range", min: 1, max: boostMax(), step: 0.25, value: 1, "aria-label": "Volume boost level",
@@ -382,6 +405,11 @@ function buildDetail(initial) {
     const presets = h("div", { class: "segmented boost-presets", role: "group", "aria-label": "Boost level" }, ...presetButtons);
     const limiter = h("input", { type: "checkbox", class: "switch", role: "switch", "aria-label": "Limiter" });
     const clarity = h("input", { type: "checkbox", class: "switch", role: "switch", "aria-label": "Voice clarity" });
+    const night = h("input", { type: "checkbox", class: "switch", role: "switch", "aria-label": "Night mode" });
+    const silence = h("input", { type: "checkbox", class: "switch", role: "switch", "aria-label": "Skip silence" });
+    night.addEventListener("change", () => void commit(() => doControl(source(), "night", night.checked), source()));
+    silence.addEventListener("change", () => void commit(() => doControl(source(), "silence", silence.checked), source()));
+    const silenceSaved = h("span", { class: "tool-text" });
     const boostNote = h("p", { class: "boost-note" });
     const setBoost = gain => void commit(() => doControl(source(), "boost", {
       gain, limiter: limiter.checked, clarity: clarity.checked
@@ -403,9 +431,14 @@ function buildDetail(initial) {
         option(limiter, "Limiter", "Compresses peaks so loud sounds stay clean instead of distorting"),
         option(clarity, "Voice clarity", "Trims low rumble and lifts speech. Helps quiet dialogue")),
       boostNote);
+    const listening = h("div", { class: "boost" },
+      h("div", { class: "boost-head" }, h("strong", { text: "Listening" }), silenceSaved),
+      h("div", { class: "boost-options" },
+        option(night, "Night mode", "Evens out loudness: quiet dialogue comes up and sudden loud scenes come down"),
+        option(silence, "Skip silence", "Plays pauses and quiet stretches fast, and returns to your speed the moment someone speaks")));
 
-    panes.playback.append(seekLine, speedLine);
-    panes.sound.append(volumeLine, boostBlock);
+    panes.playback.append(seekLine, speedLine, loopLine, sleepLine);
+    panes.sound.append(volumeLine, boostBlock, listening);
     patchers.push(current => {
       seekLine.hidden = !current.duration || !current.seekable;
       seek.max = String(Math.ceil(current.duration ?? 1));
@@ -435,6 +468,18 @@ function buildDetail(initial) {
       boostNote.hidden = current.canBoost;
       boostNote.textContent = "This player can’t be boosted. Protected video and audio from another site are excluded.";
       back.disabled = forward.disabled = !current.seekable;
+      if (document.activeElement !== night) night.checked = Boolean(current.night);
+      if (document.activeElement !== silence) silence.checked = Boolean(current.skipSilence);
+      night.disabled = silence.disabled = !current.canBoost;
+      silenceSaved.textContent = current.skipSilence ? `Saved ${clock(current.silenceSaved ?? 0)}` : "";
+      const looping = current.loopB !== null && current.loopB !== undefined;
+      loopText.textContent = looping ? `${clock(current.loopA)}–${clock(current.loopB)}` : current.loopA !== null && current.loopA !== undefined ? `From ${clock(current.loopA)}` : "Off";
+      loopA.setAttribute("aria-pressed", String(current.loopA != null && !looping));
+      loopB.setAttribute("aria-pressed", String(looping));
+      loopClear.disabled = current.loopA == null;
+      loopA.disabled = loopB.disabled = !current.seekable;
+      sleepText.textContent = current.sleep != null ? (current.sleep >= 60 ? `${Math.ceil(current.sleep / 60)} min left` : `${Math.ceil(current.sleep)} s left`) : "";
+      if (document.activeElement !== sleep && current.sleep == null) sleep.value = "0";
       speed.disabled = current.listen === "stream";
       const values = [...new Set([...SPEED_STEPS, current.speed])].sort((a, b) => a - b);
       if (document.activeElement !== speed) {
@@ -447,18 +492,21 @@ function buildDetail(initial) {
   // The four ways to watch stay in one row. Everything else sits behind tabs.
   const primary = h("div", { class: "primary" });
   const buttons = {
-    float: modeButton("float", "Float", () => floatOrClose(source()), "Float in a window with a seek bar, speed, boost, and the video’s captions", undefined, "Enter")
+    float: modeButton("float", "Float", () => floatOrClose(source()),
+      "Moves the video into a floating window with controls and captions. The page shows where it went", undefined, "Enter")
   };
   if (video) {
     buttons.stream = modeButton("stream", "Stream", () => toggleStream(source(), state.settings),
-      "For sharing this tab in a call. Viewers keep the full video while you watch a floating preview and work anywhere", undefined, "S");
+      "For sharing this tab in a call. The tab keeps showing the full video to viewers, and you watch a copy in a floating window", undefined, "S");
   }
-  buttons.popout = modeButton("popout", "Pop out", () => state.popouts[initial.tabId]
-    ? delegate("return", { tabId: initial.tabId }) : delegate("popout", { source: source() }), "Move this tab into its own window. Return puts it back in the same spot", undefined, "O");
+  buttons.popout = modeButton("popout", "Pop out", () => popped(source())
+    ? delegate("return", { tabId: initial.tabId }) : delegate("popout", { source: source() }),
+    "Moves the whole tab into its own small window. Return, Esc, or closing that window puts it back", undefined, "O");
   if (video) {
-    buttons.fill = modeButton("fill", "Fill", () => delegate("fill", { source: source() }), "Fill the whole window without browser fullscreen. Esc exits", undefined, "F");
+    buttons.full = modeButton("expand", "Full screen", () => act(source(), "fullscreen", state.settings),
+      "Shows only the video, across the whole screen. Works for call presentations too. Esc leaves", undefined, "F");
   }
-  primary.append(...Object.values(buttons));
+  primary.append(buttons.float, ...(video ? [buttons.stream, buttons.full] : []), buttons.popout);
   element.append(primary);
 
   const more = h("div", { class: "modes" });
@@ -467,12 +515,14 @@ function buildDetail(initial) {
     tab: modeButton("tab", "Go to tab", () => focusTab(initial.tabId, initial.windowId), "Switch to the tab this video plays in")
   };
   if (video) {
+    extra.fill = modeButton("fill", "Fill tab", () => delegate("fill", { source: source() }),
+      "Fills this tab with the video, without full screen, so switching tabs never ends it. Esc brings the page back", undefined, "W");
     extra.dock = modeButton("dock", "Dock", () => act(source(), "mini", state.settings), "Dock a small player inside the page", undefined, "D");
     extra.listen = modeButton("headphones", "Audio only", () => act(source(), "listen", state.settings),
       "Hide the picture and keep the sound. Restore brings it back", undefined, "L");
     extra.captions = modeButton("captions", "Captions", () => doControl(source(), "captions"), "Show or hide the video’s captions", source);
   }
-  const order = video ? ["dock", "listen", "captions", "pin", "tab"] : ["pin", "tab"];
+  const order = video ? ["fill", "dock", "listen", "captions", "pin", "tab"] : ["pin", "tab"];
   more.append(...order.map(name => extra[name]));
   panes.more.append(more);
 
@@ -515,22 +565,25 @@ function buildDetail(initial) {
   const label = (button, text) => { button.querySelector("span").textContent = text; };
   const patch = () => {
     const current = source();
-    const popped = Boolean(state.popouts[current.tabId]);
+    const isPopped = popped(current);
     const pinned = isPinned(current, state.pins);
     label(buttons.float, current.native ? (current.stream ? "Hide preview" : "Close float") : current.stream ? "Preview" : "Float");
     buttons.float.setAttribute("aria-pressed", String(current.native));
     buttons.float.disabled = !current.ready && !current.native;
-    label(buttons.popout, popped ? "Return" : "Pop out");
-    buttons.popout.setAttribute("aria-pressed", String(popped));
+    label(buttons.popout, isPopped ? "Return" : "Pop out");
+    buttons.popout.setAttribute("aria-pressed", String(isPopped));
     label(extra.pin, pinned ? "Unpin" : "Pin");
     extra.pin.setAttribute("aria-pressed", String(pinned));
     if (video) {
       label(buttons.stream, current.stream ? "End stream" : "Stream");
       buttons.stream.setAttribute("aria-pressed", String(Boolean(current.stream)));
       buttons.stream.disabled = !current.stream && (!current.ready || !current.canStream);
-      label(buttons.fill, current.fill ? "Exit fill" : "Fill");
-      buttons.fill.setAttribute("aria-pressed", String(current.fill));
-      buttons.fill.disabled = (!current.canFill && !current.fill) || Boolean(current.stream);
+      label(buttons.full, current.fullscreen ? "Exit full screen" : "Full screen");
+      buttons.full.setAttribute("aria-pressed", String(Boolean(current.fullscreen)));
+      buttons.full.disabled = Boolean(current.stream) || (!current.ready && !current.fullscreen);
+      label(extra.fill, current.fill ? "Exit fill" : "Fill tab");
+      extra.fill.setAttribute("aria-pressed", String(current.fill));
+      extra.fill.disabled = (!current.canFill && !current.fill) || Boolean(current.stream);
       label(extra.dock, current.mini ? "Undock" : "Dock");
       extra.dock.setAttribute("aria-pressed", String(current.mini));
       extra.dock.disabled = !current.mini && (!current.ready || !current.canMini);
@@ -595,7 +648,13 @@ function renderList() {
 }
 
 function renderLive() {
-  const live = state.sources.filter(isLive);
+  const seenTabs = new Set();
+  const live = state.sources.filter(source => {
+    if (isLive(source)) return true;
+    if (!popped(source) || seenTabs.has(source.tabId)) return false;
+    seenTabs.add(source.tabId);
+    return true;
+  });
   const strip = $("live");
   strip.hidden = !live.length;
   strip.replaceChildren(...live.slice(0, 3).map(source => h("div", { class: "live-line" },
@@ -604,11 +663,19 @@ function renderLive() {
       h("span", { text: [hostOf(entryOf(source)), modeText(source)].filter(Boolean).join(", ") })),
     h("button", { type: "button", class: "icon-button", "aria-label": "Go to source tab", tip: "Go to the tab this plays in",
       onclick: () => void commit(() => focusTab(source.tabId, source.windowId)) }, icon("tab")),
-    source.stream
-      ? h("button", { type: "button", class: "live-close", text: "End stream", tip: "Return the video to its page and stop the preview",
-        onclick: () => void commit(() => toggleStream(source, state.settings)) })
-      : h("button", { type: "button", class: "live-close", text: "Close", tip: "Stop floating and return the video to its page",
-        onclick: () => void commit(() => act(source, "close", state.settings)) }))));
+    liveAction(source))));
+}
+
+// The one button that undoes what a video is doing, whatever mode it is in.
+function liveAction(source) {
+  const button = (text, tip, run) => h("button", { type: "button", class: "live-close", text, tip, onclick: () => void commit(run) });
+  if (source.stream) return button("End stream", "Return the video to its page and stop the preview", () => toggleStream(source, state.settings));
+  if (popped(source) && !source.native) {
+    return button("Return", "Put this tab back in its browser window", () => delegate("return", { tabId: source.tabId }));
+  }
+  if (source.fullscreen) return button("Exit full screen", "Return the video to its page", () => act(source, "fullscreen", state.settings));
+  if (source.fill && !source.native) return button("Exit fill", "Return the video to its place on the page", () => act(source, "close", state.settings));
+  return button("Close", "Stop floating and return the video to its page", () => act(source, "close", state.settings));
 }
 
 function patchRows() {
@@ -642,9 +709,11 @@ async function refresh({ quiet = false } = {}) {
   try {
     state.origin ??= await resolveOrigin();
     if (!state.origin) throw new Error("missing active tab");
-    const [entries, pins, features, popouts] = await Promise.all([
-      inventory(state.origin, state.scope === "all"), readPins(), readFeatures(), readPopouts()
+    const [entries, pins, features, popouts, popupWindows] = await Promise.all([
+      inventory(state.origin, state.scope === "all"), readPins(), readFeatures(), readPopouts(),
+      chrome.windows.getAll({ windowTypes: ["popup"] }).catch(() => [])
     ]);
+    state.popupWindows = new Set(popupWindows.map(window => window.id));
     state.entries = entries;
     state.sources = entries.flatMap(entry => entry.sources);
     state.pins = pins;
@@ -749,9 +818,10 @@ document.addEventListener("keydown", event => {
     m: () => doControl(source, "mute"),
     l: () => act(source, "listen", state.settings),
     d: () => act(source, "mini", state.settings),
-    f: () => delegate("fill", { source }),
+    f: () => act(source, "fullscreen", state.settings),
+    w: () => delegate("fill", { source }),
     s: () => toggleStream(source, state.settings),
-    o: () => state.popouts[source.tabId] ? delegate("return", { tabId: source.tabId }) : delegate("popout", { source }),
+    o: () => popped(source) ? delegate("return", { tabId: source.tabId }) : delegate("popout", { source }),
     i: () => togglePin(source),
     "[": () => doControl(source, "speed", nextSpeed(source.speed, -1)),
     "]": () => doControl(source, "speed", nextSpeed(source.speed, 1)),

@@ -23,8 +23,6 @@
       <section class="group" aria-labelledby="h-float">
         <h2 id="h-float">Floating and playback</h2>
         <div class="panel">
-          <label class="setting"><span><strong>Floating window</strong><small>The player window has a seek bar, speed, volume boost, and the video’s captions. The basic window is the browser’s own. Protected video and embedded players always use the basic window.</small></span>
-            <select name="floatStyle"><option value="player">Player with captions and controls</option><option value="basic">Basic browser window</option></select></label>
           <label class="setting"><span><strong>Site compatibility</strong><small>Try picture-in-picture even when a player turns its button off. Browser restrictions and protected media still apply.</small></span><input type="checkbox" class="switch" role="switch" name="compatibility"></label>
           <label class="setting"><span><strong>GIFs, animated images, and canvases</strong><small>List animated GIF and APNG images and large canvases as sources. They float through a captured copy and show no controls.</small></span><input type="checkbox" class="switch" role="switch" name="animatedMedia"></label>
           <label class="setting"><span><strong>Pause other videos when one floats</strong><small>Pauses every other playing video in every window as soon as you float, dock, or listen to one.</small></span><input type="checkbox" class="switch" role="switch" name="pauseOthers"></label>
@@ -34,6 +32,29 @@
             <select name="seekStep" data-number><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option></select></label>
           <label class="setting"><span><strong>Remember speed on each site</strong><small>When you change a video’s speed, the next video on that site starts at the same speed. Live streams are left alone.</small></span><input type="checkbox" class="switch" role="switch" name="rememberSpeed"></label>
           <label class="setting"><span><strong>One video at a time</strong><small>Starting a video with sound pauses videos with sound in your other tabs. Tabs kept live for a stream are never paused.</small></span><input type="checkbox" class="switch" role="switch" name="oneAtATime"></label>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="h-player">
+        <h2 id="h-player">Player window</h2>
+        <p>The floating player shows the video with its captions and the controls you choose. Inside it, Space plays or pauses, the arrow keys skip and change volume, F goes full screen, H hides the controls, N switches night mode, S skips silence, and L sets a loop: press it at the start, again at the end, and once more to clear.</p>
+        <div class="panel">
+          <label class="setting"><span><strong>Floating window</strong><small>The player window has a seek bar, speed, volume boost, and the video’s captions. The basic window is the browser’s own. Protected video and embedded players always use the basic window.</small></span>
+            <select name="floatStyle"><option value="player">Player with captions and controls</option><option value="basic">Basic browser window</option></select></label>
+          <label class="setting"><span><strong>Player window controls</strong><small>Controls appear when you move the pointer over the floating player and fade when you stop. Hidden keeps them away until you press H in the window.</small></span>
+            <select name="playerControls"><option value="auto">Show when the pointer moves</option><option value="hidden">Hidden until I press H</option></select></label>
+          <div class="sites" id="player-buttons">
+            <div class="setting" style="padding-bottom:0"><span><strong>Buttons in the control bar</strong><small>Play, skip, and the seek bar are always shown. Anything you leave out still works from its key. On a narrow window the volume slider and time make room first.</small></span></div>
+            <div class="choices" role="group" aria-label="Buttons in the control bar">
+              <label class="choice"><input type="checkbox" name="playerButtons" value="captions">Captions</label>
+              <label class="choice"><input type="checkbox" name="playerButtons" value="speed">Speed</label>
+              <label class="choice"><input type="checkbox" name="playerButtons" value="boost">Volume boost</label>
+              <label class="choice"><input type="checkbox" name="playerButtons" value="volume">Volume</label>
+              <label class="choice"><input type="checkbox" name="playerButtons" value="tools">Tools menu</label>
+              <label class="choice"><input type="checkbox" name="playerButtons" value="hide">Hide controls</label>
+              <label class="choice"><input type="checkbox" name="playerButtons" value="fullscreen">Full screen</label>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -93,13 +114,15 @@
       </section>
 
       <section class="group" aria-labelledby="h-boost">
-        <h2 id="h-boost">Volume boost</h2>
+        <h2 id="h-boost">Sound and listening</h2>
         <p>Raises a video’s sound past the player’s limit. A limiter holds peaks below distortion, and voice clarity trims rumble and lifts speech. Boosting works on videos from the same site or sites that permit audio processing. Protected and live-stream players are skipped.</p>
         <div class="panel">
           <label class="setting"><span><strong>Highest boost</strong><small>The top of the boost slider.</small></span>
             <select name="boostMax" data-number><option value="2">2×</option><option value="4">4×</option><option value="6">6×</option><option value="8">8×</option><option value="10">10×</option></select></label>
           <label class="setting"><span><strong>Limiter on by default</strong><small>Strongly recommended above 2×. Turning it off can distort loud sounds.</small></span><input type="checkbox" class="switch" role="switch" name="boostLimiter"></label>
           <label class="setting"><span><strong>Voice clarity on by default</strong><small>A gentle filter for dialogue and calls. Leave it off for music.</small></span><input type="checkbox" class="switch" role="switch" name="boostClarity"></label>
+          <label class="setting"><span><strong>Speed during silence</strong><small>How fast Skip silence plays the quiet parts. It returns to your own speed the moment someone speaks.</small></span>
+            <select name="silenceSpeed" data-number><option value="2">2×</option><option value="2.5">2.5×</option><option value="3">3×</option><option value="3.5">3.5×</option></select></label>
         </div>
       </section>
 

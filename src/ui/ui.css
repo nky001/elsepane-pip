@@ -208,6 +208,13 @@ input[type="number"], input[type="text"], input[type="search"], textarea {
 .boost-options { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .boost-option { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink-soft); cursor: pointer; }
 .boost-note { color: var(--mute); font-size: 11.5px; line-height: 1.4; }
+.detail-line.tool { gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.detail-line.tool + .detail-line.tool { padding-top: 0; border-top: 0; }
+.detail-line.tool strong { font-weight: 650; min-width: 40px; }
+.tool-text { flex: 1; min-width: 0; color: var(--mute); font-size: 11.5px; font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boost-head .tool-text { flex: none; }
+.detail-line.tool .button { min-height: 30px; padding: 0 10px; }
 .toggles { display: grid; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; cursor: pointer; }
 .toggle span { display: grid; min-width: 0; }
@@ -245,6 +252,14 @@ input[type="number"], input[type="text"], input[type="search"], textarea {
 .sites { display: grid; gap: 8px; padding: 0 0 14px; }
 .sites textarea { width: 100%; min-height: 76px; resize: vertical; font: 12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .sites .hint { color: var(--mute); font-size: 12px; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.choice { position: relative; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--line);
+  border-radius: 999px; color: var(--mute); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out; }
+.choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.choice:hover { color: var(--ink); }
+.choice:has(input:checked) { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .shortcut-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; padding: 6px 0; }
 .shortcut-list > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; min-height: 38px; }
 .shortcut-list .unset { color: var(--mute); font-size: 12px; }

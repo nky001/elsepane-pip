@@ -35,7 +35,9 @@ function field(name) {
 }
 
 function show(settings) {
+  for (const box of form.querySelectorAll('input[name="playerButtons"]')) box.checked = settings.playerButtons.includes(box.value);
   for (const [name, value] of Object.entries(settings)) {
+    if (name === "playerButtons") continue;
     const input = field(name);
     if (!input) continue;
     if (input.type === "checkbox") input.checked = Boolean(value);
@@ -122,6 +124,9 @@ form.addEventListener("change", event => {
   const { name, type } = input;
   if (!Object.hasOwn(defaults, name)) return;
   changedRow = input.closest(".setting, .sites");
+  if (name === "playerButtons") {
+    return void save({ playerButtons: [...form.querySelectorAll('input[name="playerButtons"]:checked')].map(box => box.value) });
+  }
   if (type === "checkbox") return void save({ [name]: input.checked });
   if (input.hasAttribute("data-sites")) {
     const { accepted, rejected } = parseSites(input.value);

@@ -227,6 +227,87 @@ describe("player window", () => {
     }
   });
 
+  it("covers the original, and shows a call's own stream even when the site swaps it", async () => {
+    const page = await t.open("live");
+    await t.gesture(page);
+    const opened = await t.api(`const [s] = await scan("live.html"); return b.act(s, "native", settings);`);
+    assert.equal(opened.code, "pip-open");
+    await sleep(400);
+    const same = `d.querySelector("video").srcObject === document.getElementById("v").srcObject`;
+    assert.equal(await t.player(page, same), true);
+    await ev(page, "swap()");
+    await sleep(1600);
+    assert.equal(await t.player(page, same), true, "follows the new stream");
+    // Only one copy is visible: the page covers its own video.
+    assert.equal(await ev(page, `(() => { const v = document.getElementById("v"), r = v.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== v; })()`), true);
+    await t.exitPip(page);
+    await sleep(300);
+    assert.equal(await ev(page, `(() => { const v = document.getElementById("v"), r = v.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === v; })()`), true, "cover removed");
+    await page.close();
+  });
+
+  it("keeps controls hidden when chosen, and shows them on movement otherwise", async () => {
+    for (const [mode, shown] of [["hidden", false], ["auto", true]]) {
+      const page = await t.open("video");
+      await t.gesture(page);
+      await t.api(`const [s] = await scan("video.html"); return b.act(s, "native", { ...settings, playerControls: "${mode}" });`);
+      await sleep(300);
+      await t.player(page, `d.dispatchEvent(new PointerEvent("pointermove"))`);
+      await sleep(100);
+      assert.equal(await t.player(page, `d.body.classList.contains("show")`), shown, mode);
+      await t.exitPip(page);
+      await page.close();
+    }
+  });
+
+  it("shows a video full screen and leaves again", async () => {
+    const page = await t.open("video");
+    await t.gesture(page);
+    const opened = await t.api(`const [s] = await scan("video.html"); return b.act(s, "fullscreen", settings);`);
+    assert.equal(opened.code, "fullscreen-open");
+    assert.equal(await ev(page, "document.fullscreenElement?.id"), "v");
+    const [listed] = await t.api(`return scan("video.html");`);
+    assert.equal(listed.fullscreen, true);
+    const closed = await t.api(`const [s] = await scan("video.html"); return b.act(s, "fullscreen", settings);`);
+    assert.equal(closed.code, "fullscreen-closed");
+    await sleep(500);
+    assert.equal(await ev(page, "document.fullscreenElement"), null);
+    await page.close();
+  });
+
+  it("picks a speed and a boost level from their pickers, and leaves out buttons chosen in settings", async () => {
+    const page = await t.open("sound");
+    await t.gesture(page);
+    await ev(page, "document.getElementById('v').play()");
+    await sleep(400);
+    await t.gesture(page);
+    await t.api(`const [s] = await scan("sound.html"); return b.act(s, "native", { ...settings, playerButtons: ["speed", "boost", "fullscreen"] });`);
+    await sleep(500);
+    const visible = label => t.player(page, `(() => { const e = d.querySelector("button[aria-label='${label}']"); return Boolean(e && e.getClientRects().length); })()`);
+    assert.equal(await visible("Captions"), false, "captions button left out");
+    assert.equal(await visible("More tools"), false, "tools button left out");
+    assert.equal(await visible("Full screen (F)"), true);
+    await t.player(page, `d.querySelector("button[aria-label=Speed]").click()`);
+    await t.player(page, `d.querySelector("button[title='Play at 1.75×']").click()`);
+    await sleep(300);
+    assert.equal(await ev(page, "document.getElementById('v').playbackRate"), 1.75);
+    await t.player(page, `d.querySelector("button[title='Faster by 0.05×']").click()`);
+    await sleep(300);
+    assert.equal(await ev(page, "document.getElementById('v').playbackRate"), 1.8);
+    await t.player(page, `d.querySelector("button[aria-label='Volume boost']").click()`);
+    await t.player(page, `d.querySelector("button[title='Boost to 200%']").click()`);
+    await sleep(400);
+    assert.equal((await t.api(`const [s] = await scan("sound.html"); return b.readSource(s);`)).boost, 2);
+    await t.player(page, `d.querySelector("button[title='No boost']").click()`);
+    await t.player(page, `d.querySelector("button[aria-label=Speed]").click()`);
+    await t.player(page, `d.querySelector("button[title='Play at 1×']").click()`);
+    await sleep(300);
+    await t.exitPip(page);
+    await page.close();
+  });
+
   it("uses the basic browser window when chosen", async () => {
     const page = await t.open("video");
     await t.gesture(page);
@@ -249,6 +330,8 @@ describe("stream mode", () => {
     const filled = await rect(page, "video");
     assert.equal(filled.w, filled.vw);
     assert.equal(filled.h, filled.vh);
+    // Viewers never see a cursor or player controls over the shared video.
+    assert.equal(await ev(page, "getComputedStyle(document.querySelector('video')).cursor"), "none");
     // The preview is the player window, showing captured frames, with the viewers badge.
     assert.equal(await t.player(page, `d.querySelector("video").srcObject?.constructor.name`), "MediaStream");
     assert.equal(await t.player(page, `Boolean(d.querySelector(".badge"))`), true);
@@ -306,7 +389,7 @@ describe("panel", () => {
         overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
       };
     })()`);
-    assert.deepEqual(layout.primary, ["Float", "Stream", "Pop out", "Fill"]);
+    assert.deepEqual(layout.primary, ["Float", "Stream", "Full screen", "Pop out"]);
     assert.deepEqual(layout.tabs, ["Playback", "Sound", "More"]);
     assert.equal(layout.favicon, true);
     assert.equal(layout.overflow, false);
@@ -344,6 +427,26 @@ describe("pop-out windows", () => {
     assert.equal(await t.api(`return tabBy("video.html").index;`), origin);
     assert.equal((await rect(video, "#v")).w, 480);
     await closeAll([first, video, last]);
+  });
+
+  it("lists pop-outs from any window and reopens a closed one in its tab position", async () => {
+    const video = await t.open("video");
+    const home = await t.api(`const tab = tabBy("video.html"); return { windowId: tab.windowId, index: tab.index };`);
+    await t.api(`const [s] = await scan("video.html"); return w.popOut(s, await b.getSettings());`);
+    await sleep(1200);
+    const listed = await t.api(`const [origin] = await chrome.tabs.query({ windowId: ${home.windowId} });
+      return (await b.inventory(origin, false)).some(entry => entry.tab.url?.endsWith("video.html"));`);
+    assert.equal(listed, true, "the popped-out tab is listed with this window's tabs");
+    const popup = (await t.windows()).find(win => win.type === "popup");
+    await t.api(`await chrome.windows.remove(${popup.id}); return true;`);
+    await sleep(3000);
+    const reopened = await t.api(`return (await chrome.tabs.query({})).filter(tab => tab.url?.endsWith("video.html"))
+      .map(tab => ({ id: tab.id, windowId: tab.windowId, index: tab.index }));`);
+    assert.equal(reopened.length, 1);
+    assert.equal(reopened[0].windowId, home.windowId);
+    assert.equal(reopened[0].index, home.index);
+    await t.api(`await chrome.tabs.remove(${reopened[0].id}); return true;`);
+    await video.close().catch(() => {});
   });
 
   it("supports several popped-out videos at the same time", async () => {
@@ -484,6 +587,79 @@ describe("volume boost", () => {
     await sleep(800);
     const result = (await boost("cross-origin-cors.html", { gain: 3 })).result;
     assert.equal(result.ok, true, JSON.stringify(result));
+    await page.close();
+  });
+});
+
+describe("listening tools", () => {
+  const run = (name, command, value) => t.api(`const [s] = await scan(${JSON.stringify(name)});
+    const result = await b.control(s, ${JSON.stringify(command)}, ${JSON.stringify(value)});
+    return { result, state: (await b.readSource(s)) };`);
+  const state = async name => (await run(name, "loop-none")).state;
+
+  it("speeds through silence and back to normal when speech returns", async () => {
+    const page = await t.open("gap");
+    await t.gesture(page);
+    assert.equal(await ev(page, "build()"), true);
+    await ev(page, "document.getElementById('v').play()");
+    const start = await ev(page, "document.getElementById('v').playbackRate");
+    const on = await run("gap.html", "silence", true);
+    assert.equal(on.result.ok, true, JSON.stringify(on.result));
+    assert.equal(on.state.skipSilence, true);
+    let fastest = 1;
+    for (let i = 0; i < 25; i++) {
+      fastest = Math.max(fastest, await ev(page, "document.getElementById('v').playbackRate"));
+      await sleep(100);
+    }
+    assert.ok(fastest >= 2 && fastest <= 3.5 && fastest > start, `rate during silence was ${fastest}`);
+    assert.ok((await state("gap.html")).silenceSaved > 0, "counts the time saved");
+    await run("gap.html", "silence", false);
+    assert.equal(await ev(page, "document.getElementById('v').playbackRate"), start, "rate restored");
+    await page.close();
+  });
+
+  it("turns night mode on and off, loops a section, and stops on a sleep timer", async () => {
+    const page = await t.open("sound");
+    await t.gesture(page);
+    await ev(page, "document.getElementById('v').play()");
+    await sleep(600);
+    assert.equal((await run("sound.html", "night", true)).state.night, true);
+    assert.equal((await run("sound.html", "night", false)).state.night, false);
+
+    assert.equal((await run("sound.html", "loop", "a")).result.code, "loop-a");
+    await sleep(800);
+    const loop = await run("sound.html", "loop", "b");
+    assert.equal(loop.result.code, "loop-on");
+    const { loopA, loopB } = loop.state;
+    for (let i = 0; i < 12; i++) {
+      const time = await ev(page, "document.getElementById('v').currentTime");
+      assert.ok(time >= loopA - 0.1 && time <= loopB + 0.15, `${time} outside ${loopA}–${loopB}`);
+      await sleep(150);
+    }
+    assert.equal((await run("sound.html", "loop", "clear")).state.loopA, null);
+
+    assert.equal((await run("sound.html", "sleep", 0.03)).result.code, "sleep-on");
+    await sleep(2600);
+    assert.equal(await ev(page, "document.getElementById('v').paused"), true, "paused by the timer");
+    assert.equal(await ev(page, "document.getElementById('v').volume"), 1, "volume put back");
+    assert.equal((await state("sound.html")).sleep, null);
+    await page.close();
+  });
+
+  it("saves a frame and offers the tools in the player window", async () => {
+    const session = await t.browser.target().createCDPSession();
+    await session.send("Browser.setDownloadBehavior", { behavior: "deny" });
+    const page = await t.open("video");
+    await t.gesture(page);
+    assert.equal((await run("video.html", "snapshot")).result.code, "snapshot-saved");
+    await session.send("Browser.setDownloadBehavior", { behavior: "default" });
+    await t.api(`const [s] = await scan("video.html"); return b.act(s, "native", settings);`);
+    await sleep(300);
+    await t.player(page, `d.querySelector("button[aria-label='More tools']").click()`);
+    const items = await t.player(page, `[...d.querySelectorAll(".menu [role=menuitem], .menu [role=menuitemcheckbox]")].map(b => b.textContent.trim())`);
+    for (const label of ["Night mode", "Skip silence", "Sleep timer", "Crop to fill", "Mirror", "Save frame", "Copy frame"])
+      assert.ok(items.some(text => text.startsWith(label)), `${label} in ${items}`);
+    await t.exitPip(page);
     await page.close();
   });
 });
@@ -644,7 +820,8 @@ describe("settings", () => {
   it("validates stored values and normalises site lists", async () => {
     const result = await t.api(`
       const clean = b.cleanSettings({ seekStep: 7, popoutWidth: 99999, boostMax: 11, fullscreenMode: "bogus", autoFloat: "always",
-        autoFloatSkip: ["WWW.Example.com", "<script>"], rememberSpeed: "yes",
+        autoFloatSkip: ["WWW.Example.com", "<script>"], rememberSpeed: "yes", silenceSpeed: 9,
+        playerButtons: ["fullscreen", "bogus", "speed", "speed"],
         stayLiveSites: ["Example.COM", "*.sub.example.org", "not a host", "javascript:alert(1)", 42] });
       return clean;`);
     assert.equal(result.seekStep, 10);
@@ -655,6 +832,8 @@ describe("settings", () => {
     assert.equal(result.autoFloat, "browser");
     assert.deepEqual(result.autoFloatSkip, ["www.example.com"]);
     assert.equal(result.rememberSpeed, true);
+    assert.equal(result.silenceSpeed, 2.5);
+    assert.deepEqual(result.playerButtons, ["speed", "fullscreen"]);
   });
 
   it("ignores messages that do not come from the extension", async () => {

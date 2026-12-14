@@ -29,7 +29,27 @@ const pages = {
   "/captions.html": '<title>Captions page</title><video id=v src="/clip.webm" muted loop autoplay playsinline width=480><track kind=subtitles srclang=en label=English src="/subs.vtt" default></video>',
   "/site-captions.html": `<title>Site captions</title><div id=player style="position:relative;width:480px"><video id=v src="/clip.webm" muted loop autoplay playsinline width=480></video>
     <div class="caption-window" style="position:absolute;bottom:8px;left:0;right:0;text-align:center"><span class="ytp-caption-segment">Drawn by the site</span></div></div>`,
-  "/cross-origin-cors.html": '<title>CORS media</title><video id=v crossorigin=anonymous src="http://127.0.0.1:PORT/clip.webm" controls loop width=320></video>'
+  "/live.html": `<title>Live call</title><video id=v autoplay muted playsinline width=480></video><script>
+    const feed = color => { const c = document.createElement("canvas"); c.width = 320; c.height = 180; const x = c.getContext("2d");
+      (function f() { x.fillStyle = color; x.fillRect(0, 0, 320, 180); x.fillStyle = "#fff"; x.fillText(String(performance.now()), 10, 90); requestAnimationFrame(f); })();
+      return c.captureStream(30); };
+    document.getElementById("v").srcObject = feed("#135");
+    window.swap = () => { document.getElementById("v").srcObject = feed("#a31"); };</script>`,
+  "/gap.html": `<title>Talk with pauses</title><video id=v width=320></video><script>
+    window.build = async () => {
+      const c = document.createElement("canvas"); c.width = 160; c.height = 90; const x = c.getContext("2d");
+      (function f() { x.fillStyle = "#246"; x.fillRect(0, 0, 160, 90); x.fillStyle = "#fff"; x.fillText(String(performance.now() | 0), 10, 45); requestAnimationFrame(f); })();
+      const ac = new AudioContext(); await ac.resume();
+      const tone = ac.createOscillator(), level = ac.createGain(), out = ac.createMediaStreamDestination();
+      level.gain.value = 0.5; tone.connect(level).connect(out); tone.start();
+      const rec = new MediaRecorder(new MediaStream([...c.captureStream(15).getVideoTracks(), ...out.stream.getAudioTracks()]), { mimeType: "video/webm" });
+      const parts = []; rec.ondataavailable = e => parts.push(e.data); rec.start();
+      setTimeout(() => { level.gain.value = 0; }, 900);
+      await new Promise(r => setTimeout(r, 4000)); rec.stop(); await new Promise(r => { rec.onstop = r; });
+      const v = document.getElementById("v"); v.src = URL.createObjectURL(new Blob(parts, { type: "video/webm" }));
+      await new Promise(r => { v.onloadeddata = r; }); return true;
+    };</script>`,
+  "/cross-origin-cors.html":'<title>CORS media</title><video id=v crossorigin=anonymous src="http://127.0.0.1:PORT/clip.webm" controls loop width=320></video>'
 };
 
 function serve() {

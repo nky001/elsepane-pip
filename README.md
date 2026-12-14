@@ -9,14 +9,29 @@ Picture-in-picture and playback control for Chromium browsers. Float any video, 
 
 Part of the elsepane open-source projects by [niti.life](https://niti.life/). MIT licensed.
 
+<p>
+  <img src="media/player.png" width="560" alt="The floating player showing a lecture with captions. Its tools menu is open, with night mode on and skip silence playing a pause at 2.5x speed.">
+  <img src="media/panel.png" width="216" alt="The toolbar panel controlling the same video: watch modes, volume boost, night mode, and skip silence.">
+</p>
+
 ## Features
+
+### Ways to watch
+
+| Mode | What happens | How to leave |
+| --- | --- | --- |
+| **Float** | The video moves into a floating window with controls and captions. The page shows a placeholder where it was, so only one copy is visible. | Close the window, or **Bring it back** on the page. |
+| **Stream** | For sharing a tab in a call. The tab keeps showing the full video to viewers, without a cursor or player controls, while you watch a copy in a floating window. | **End stream** in the panel, or Esc in the tab. |
+| **Full screen** | Only the video, across the whole screen. Works for videos that have no full-screen button, such as a presentation in a video call. | Esc. |
+| **Pop out** | The whole tab moves into its own small window. Several can be open at once. | **Return**, Esc, or close the window: the tab goes back where it was. |
+| **Fill tab** | The video fills its tab without full screen, so switching tabs never ends it. | **Exit fill** in the corner, or Esc. |
 
 ### Floating
 
 - Picture-in-picture for any video, including players embedded in frames, from the toolbar panel, a keyboard shortcut, or the context menu.
 - A floating player with a seek bar, skip buttons, speed, volume and volume boost, and the video's captions, including captions a site draws itself. Captions can be resized, and the window remembers its size on each site. Sound and playback stay with the page's own player, so the site is never disturbed. The browser's basic window is available in Settings.
 - Automatic picture-in-picture when you leave a tab that is playing video with sound, closing again when you return (Chrome 134 and later). It can be turned off for chosen sites or everywhere, which also blocks Chrome's built-in automatic floating.
-- Pop-out windows: move a tab into its own small window with the video filling it. Any number can be open at once, they keep playing when covered by other windows, and each returns to its original tab position.
+- Pop-out windows: move a tab into its own small window with the video filling it. Any number can be open at once, they keep playing when covered by other windows, and each returns to its original tab position. Closing a pop-out window reopens its page in the original tab position and resumes the video where it was.
 - Animated GIF, APNG, and canvas sources float the same way as video.
 
 ### Playback
@@ -26,6 +41,21 @@ Part of the elsepane open-source projects by [niti.life](https://niti.life/). MI
 - Volume boost up to 10×, with a limiter to prevent clipping and an optional voice-clarity filter.
 - Optional one-at-a-time playback: starting a video with sound pauses audible video in other tabs.
 - Pinning, global playback shortcuts, and audio-only listening.
+
+### Listening and study tools
+
+- **Skip silence** plays quiet stretches faster and returns to your speed the moment someone speaks, and shows how much time it saved. Useful for lectures, courses, and recorded meetings.
+- **Night mode** evens out the sound, so quiet speech is easier to hear and sudden loud scenes stay comfortable.
+- **Loop a section** between two points, for practising music, dance, or a language.
+- **Sleep timer** after 15, 30, or 60 minutes, or at the end of the video. The sound fades out before it pauses, and the volume is put back for next time.
+- **Save or copy a frame** as an image named after the page and the time in the video.
+- In the floating player, **crop to fill** removes black bars and **mirror** flips the picture, for following a dance or workout.
+
+In the floating player these sit behind the ⋯ button, and `N`, `S`, and `L` switch night mode, skip silence, and the loop. In the panel they are under Playback and Sound.
+
+### Make it yours
+
+Settings covers every behavior: which buttons the floating player's control bar shows, whether its controls hide, the skip length, how fast silence plays, the boost limit, automatic floating and the sites it skips, Stay live sites, pop-out size and corner, and the number-key shortcuts. Settings sync with your browser account and can be exported to a file.
 
 ### Background tabs and fullscreen
 
@@ -58,9 +88,9 @@ Requires Chrome 119 or later. Automatic picture-in-picture requires Chrome 134 o
 | Toggle audio-only listening | Alt+A |
 | Float the video in tab 1–9 | Ctrl+Shift+1–9 on a page, or 1–9 in the panel |
 
-Further commands are available without a default key: next video, pop out, fill window, stream mode, stay live, smooth fullscreen, pin, play/pause, mute, seek, speed, volume boost, and pause all. Assign them at `chrome://extensions/shortcuts`. On macOS, Ctrl maps to Command.
+Further commands are available without a default key: next video, pop out, fill window, full screen, stream mode, stay live, smooth fullscreen, pin, play/pause, mute, seek, speed, volume boost, and pause all. Assign them at `chrome://extensions/shortcuts`. On macOS, Ctrl maps to Command.
 
-Panel keys: arrow keys to move, Enter to float, P play/pause, M mute, L audio only, D dock, F fill window, S stream mode, O pop out, I pin, `[` and `]` speed, `\` normal speed, `/` filter.
+Panel keys: arrow keys to move, Enter to float, P play/pause, M mute, L audio only, D dock, F full screen, W fill tab, S stream mode, O pop out, I pin, `[` and `]` speed, `\` normal speed, `/` filter.
 
 ## Permissions
 

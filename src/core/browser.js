@@ -41,6 +41,18 @@ const messages = {
   "tainted": "This source’s host blocks reading its pixels, so it can’t be floated.",
   "kind-unsupported": "That action works on videos only. GIFs and canvases can be floated or popped out.",
   "fill-open": "Video fills the window. Press Esc to exit.",
+  "fullscreen-open": "Full screen. Press Esc to exit.",
+  "snapshot-saved": "Saved the current frame to your downloads.",
+  "snapshot-protected": "Protected video can’t be captured.",
+  "sleep-on": "Sleep timer set. The sound fades out before playback stops.",
+  "sleep-off": "Sleep timer off.",
+  "sleep-live": "This video has no end to stop at. Choose a time instead.",
+  "loop-a": "Loop start set. Set the end to start looping.",
+  "loop-on": "Looping that section.",
+  "loop-cleared": "Loop cleared.",
+  "fullscreen-closed": "Left full screen.",
+  "fullscreen-unavailable": "This page doesn’t allow full screen. Try Fill or Pop out instead.",
+  "fullscreen-streaming": "Stream mode already fills the shared tab. End stream mode to use full screen.",
   "stream-open": "Stream mode on. Viewers see the full video, and your preview floats.",
   "stream-ready": "Stream mode on. Your preview opens when you switch tabs.",
   "stream-no-preview": "Stream mode on. This video can’t be mirrored, so there’s no preview. Viewers are unaffected.",
@@ -50,6 +62,7 @@ const messages = {
   "popout-open": "Popped out into its own window.",
   "popout-returned": "Returned to the browser window.",
   "popout-missing": "That tab isn’t popped out.",
+  "popout-reopened": "The pop-out window closed, so its video reopened in its original tab.",
   "stay-live-on": "Stay live is on for this tab.",
   "stay-live-off": "Stay live is off for this tab.",
   "smooth-on": "Smooth fullscreen is on for this tab.",
@@ -81,7 +94,7 @@ export function nextSpeed(current, direction) {
 }
 
 const OPENED = new Set(["pip-open", "mini-open", "audio-track", "audio-stream", "video-hidden"]);
-export const isLive = source => Boolean(source?.native || source?.mini || source?.listen || source?.stream);
+export const isLive = source => Boolean(source?.native || source?.mini || source?.listen || source?.stream || source?.fill || source?.fullscreen);
 
 // Diagnostics hold action names and result codes only. No URLs, titles, or page
 // content are recorded, so a copied report is safe to attach to a public issue.
@@ -156,6 +169,12 @@ export async function scanTab(tab, filter = {}) {
 
 export async function inventory(origin, allWindows, firstScan) {
   const tabs = await chrome.tabs.query(allWindows ? {} : { windowId: origin.windowId });
+  // Popped-out tabs live in their own small windows and always belong in the list.
+  if (!allWindows) {
+    for (const tab of await chrome.tabs.query({ windowType: "popup" }).catch(() => [])) {
+      if (!tabs.some(item => item.id === tab.id)) tabs.push(tab);
+    }
+  }
   // Scan the tab the user is on first so the panel can show it immediately.
   const scanOrder = [...tabs].sort((a, b) => Number(b.id === origin.id) - Number(a.id === origin.id));
   const entries = [];
@@ -277,7 +296,9 @@ export async function setFeature(tabId, name, on) {
       });
     }
   } catch {
-    return { ok: false, code: "restricted" };
+    // Turning off still clears the record: a page that can't be reached, such as
+    // one mid-reload, no longer runs the feature anyway.
+    if (on) return { ok: false, code: "restricted" };
   }
   // A tab that must keep rendering for a stream should also never be discarded.
   if (name === "stayLive") await chrome.tabs.update(tabId, { autoDiscardable: !on }).catch(() => {});
@@ -364,11 +385,11 @@ export async function pauseOthers(keep) {
 export async function act(source, action, settings, extra = {}) {
   const request = {
     action, compatibility: settings.compatibility, listenFallback: settings.listenFallback, skipButtons: settings.pipSkipButtons,
-    player: settings.floatStyle !== "basic", seekStep: settings.seekStep, boostMax: settings.boostMax,
+    player: settings.floatStyle !== "basic", playerControls: settings.playerControls, playerButtons: settings.playerButtons, seekStep: settings.seekStep, boostMax: settings.boostMax,
     boostLimiter: settings.boostLimiter, boostClarity: settings.boostClarity, ...extra
   };
   let result = await inSource(source, request);
-  if (result.code === "activation" && settings.focusForGesture && ["native", "listen"].includes(action)) {
+  if (result.code === "activation" && settings.focusForGesture && ["native", "listen", "fullscreen"].includes(action)) {
     // Chrome only starts picture-in-picture from a click or key press on the
     // source page. Bring that tab forward and ask for one Enter press there.
     const prompt = await inSource(source, { action: "prompt", resume: request });
@@ -431,9 +452,15 @@ export async function isStreaming(tabId) {
   }
 }
 
+// Stay live goes first and the stream record last, so nothing ever sees stream
+// mode ended while the Stay live it turned on is still running.
 export async function endStream(tabId) {
-  const before = await setStreaming(tabId, null);
-  if (before?.ownsLive) await setFeature(tabId, "stayLive", false);
+  let current;
+  try {
+    current = ((await chrome.storage.session.get(STREAM_KEY))[STREAM_KEY] ?? {})[tabId];
+  } catch { /* Session storage is unavailable: nothing to undo. */ }
+  if (current?.ownsLive) await setFeature(tabId, "stayLive", false).catch(() => {});
+  await setStreaming(tabId, null);
 }
 
 // An embedded player that closes its own fill mode (Esc, removal) must release the parent frame too.

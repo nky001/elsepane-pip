@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "elsepane PiP: Picture in Picture and Video Controller",
   "short_name": "elsepane PiP",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "minimum_chrome_version": "119",
   "description": "Picture-in-picture for any video, with captions and controls. Stream mode for shared tabs, auto-float, pop out, speed, volume boost.",
   "author": "elsepane",
@@ -84,6 +84,9 @@
     },
     "fill-window": {
       "description": "Fill the window with the current video"
+    },
+    "fullscreen-video": {
+      "description": "Show the current video full screen (toggle)"
     },
     "stream-mode": {
       "description": "Stream mode: keep the shared tab full and float a preview (toggle)"

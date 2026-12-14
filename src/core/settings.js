@@ -29,8 +29,13 @@
     rememberSpeed: true,
     oneAtATime: false,
     popoutStayLive: true,
-    floatStyle: "player"
+    floatStyle: "player",
+    playerControls: "auto",
+    playerButtons: Object.freeze(["captions", "speed", "boost", "volume", "tools", "hide", "fullscreen"]),
+    silenceSpeed: 2.5
   });
+
+  const PLAYER_BUTTONS = defaults.playerButtons;
 
   const HOST = /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$|^localhost$/;
   const MAX_SITES = 50;
@@ -53,7 +58,9 @@
     fullscreenMode: value => ["off", "sites", "all"].includes(value),
     boostMax: range(2, 10),
     autoFloat: value => ["smart", "browser", "never"].includes(value),
-    floatStyle: value => ["player", "basic"].includes(value)
+    floatStyle: value => ["player", "basic"].includes(value),
+    playerControls: value => ["auto", "hidden"].includes(value),
+    silenceSpeed: value => [2, 2.5, 3, 3.5].includes(value)
   };
 
   const lists = new Set(["fullscreenSites", "stayLiveSites", "autoFloatSkip"]);
@@ -64,7 +71,10 @@
     const clean = {};
     for (const [key, fallback] of Object.entries(defaults)) {
       const value = saved?.[key];
-      if (lists.has(key)) {
+      if (key === "playerButtons") {
+        // Kept in the bar's own order whatever order they were stored in.
+        clean[key] = Array.isArray(value) ? PLAYER_BUTTONS.filter(id => value.includes(id)) : [...fallback];
+      } else if (lists.has(key)) {
         const hosts = Array.isArray(value) ? value.map(normalizeHost).filter(Boolean) : [];
         clean[key] = [...new Set(hosts)].slice(0, MAX_SITES);
       } else {

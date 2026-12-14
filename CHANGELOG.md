@@ -2,6 +2,40 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org/).
 
+## 3.4.0
+
+### Added
+- Full screen for any video, including presentations in video calls that offer no full-screen button: from the panel, the `F` panel key, the floating player, and a new `fullscreen-video` command. The pointer hides while it rests, and Esc leaves.
+- The floating player can hide its controls entirely: the hide button or `H` in the window, or "Player window controls" in Settings. `F` in the window switches to full screen.
+- Pop-outs are listed in the panel from any window, including pop-out windows the browser restored itself, and each can be returned.
+- Skip silence: quiet stretches play faster, up to 3.5×, and return to your speed when speech resumes. The time saved is shown.
+- Night mode, which evens out loud and quiet sound.
+- Loop a section between two points.
+- Sleep timer for 15, 30, or 60 minutes or the end of the video, with the sound fading out before it pauses.
+- Save a frame as an image, or copy it from the floating player.
+- Crop to fill and mirror in the floating player.
+- These tools are behind a ⋯ menu in the floating player, and under Playback and Sound in the panel. In the floating player, `N` switches night mode, `S` skips silence, and `L` sets a loop: start, end, then clear.
+- Choose which buttons the floating player's control bar shows, in Settings under Player window. Buttons left out still work from their keys.
+- Choose how fast Skip silence plays the quiet parts, from 2× to 3.5×.
+
+### Changed
+- Speed and Boost in the floating player open pickers instead of stepping through values. Speed has presets from 0.5× to 4×, steps of 0.05×, and a slider, and the scroll wheel over it changes speed. Boost has its levels plus the limiter and voice clarity.
+- The floating player's control bar fits narrow windows: the volume slider, time, caption size, and hide button make room first, and every action keeps its key.
+- Settings has a Player window section, and the Volume boost section is now Sound and listening.
+- Floating a video covers the original on the page with a "Playing in the floating window" panel and a Bring it back button, so only one copy is visible. Stream mode still shows the original, which is what viewers see.
+- Controls in the floating player appear on pointer movement, fade after a short rest, and hide at once when the pointer leaves the window. The pointer hides with them.
+- Stream mode removes the video's own controls and the pointer from the shared tab while it runs.
+- Fill and pop-out show a small Exit fill or Return to browser control on pointer movement instead of a notice, and the pointer hides while it rests.
+- The panel's main row is now Float, Stream, Full screen, and Pop out. Fill tab moved to More, with the `W` key.
+- The panel's "now playing" strip covers every mode, each with its own way back: Close, End stream, Exit full screen, Return, or Exit fill.
+
+### Fixed
+- Video calls and screen shares, such as in Google Meet, froze or stuttered in the floating window. Their own stream is now shown directly instead of being copied, and the window follows the call when the site switches streams.
+- Floating windows could freeze on a frame after a player changed its source. They now recover by themselves.
+- Closing a pop-out window lost the video. The page now reopens in its original tab position and resumes where it was.
+- A player call that never finished could leave every later action reporting that another change was in progress. Every wait now has a time limit.
+- Ending stream mode while the shared page reloaded could leave Stay live marked as on in the panel.
+
 ## 3.3.0
 
 ### Added
